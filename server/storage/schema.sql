@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS personal_state (
   feedback INTEGER NOT NULL DEFAULT 0,
   read_token TEXT,
   note TEXT NOT NULL DEFAULT '',
+  project_checks TEXT NOT NULL DEFAULT '[]',
   PRIMARY KEY(profile_id, group_id)
 );
 

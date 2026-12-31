@@ -245,6 +245,168 @@ test("collector refresh includes saved topics and repeat follow resumes while re
     store.close();
   }
 });
+// --- Ticket 03: live Substack / Medium / Lobste.rs platform providers (synthetic fixtures only) ---
+const substackXml = `<rss version="2.0"><channel><title>Test Pub</title><item><title>TEST FIXTURE: Quantum Dispatch</title><link>https://testpub.substack.com/p/quantum-dispatch</link><guid>https://testpub.substack.com/p/quantum-dispatch</guid><pubDate>Sat, 24 Oct 2026 14:30:00 GMT</pubDate><description>Quantum computing dispatch from the test publication.</description></item><item><title>TEST FIXTURE: Cooking Notes</title><link>https://testpub.substack.com/p/cooking</link><guid>https://testpub.substack.com/p/cooking</guid><pubDate>Sat, 24 Oct 2026 14:30:00 GMT</pubDate><description>Recipes and kitchen notes.</description></item></channel></rss>`;
+const mediumXml = `<rss version="2.0"><channel><title>Test Author on Medium</title><item><title>TEST FIXTURE: Quantum Computing Notes</title><link>https://medium.com/@testauthor/quantum-computing-notes-a1b2c3d4e5f6</link><guid isPermaLink="false">https://medium.com/p/a1b2c3d4e5f6</guid><pubDate>Sat, 24 Oct 2026 14:30:00 GMT</pubDate><description>Notes on quantum computing methods.</description></item><item><title>TEST FIXTURE: Garden Log</title><link>https://medium.com/@testauthor/garden-log-b2c3d4e5f6a1</link><guid isPermaLink="false">https://medium.com/p/b2c3d4e5f6a1</guid><pubDate>Sat, 24 Oct 2026 14:30:00 GMT</pubDate><description>Garden log entries.</description></item></channel></rss>`;
+const lobstersJson = [
+  {
+    short_id: "abc123",
+    title: "TEST FIXTURE: Quantum Computing Discussion",
+    url: "https://arxiv.org/abs/2610.99999",
+    comments_url: "https://lobste.rs/s/abc123",
+    description: "Quantum computing discussion thread.",
+    tags: ["quantum"],
+    created_at: "2026-10-24T14:30:00Z",
+    score: 3,
+  },
+  {
+    short_id: "xyz789",
+    title: "TEST FIXTURE: Unrelated Cooking Thread",
+    url: "https://example.org/cooking",
+    comments_url: "https://lobste.rs/s/xyz789",
+    description: "Cooking thread.",
+    tags: ["cooking"],
+    created_at: "2026-10-24T14:30:00Z",
+    score: 1,
+  },
+];
+class PlatformHTTP extends HttpClient {
+  failSubstrings: string[] = [];
+  override async text(url: string) {
+    if (this.failSubstrings.some((s) => url.includes(s)))
+      throw new Error("TEST FIXTURE: feed unavailable");
+    if (url.includes(".substack.com/feed")) return substackXml;
+    if (url.includes("medium.com/feed/")) return mediumXml;
+    return atom;
+  }
+  override async json(url: string) {
+    if (this.failSubstrings.some((s) => url.includes(s)))
+      throw new Error("TEST FIXTURE: feed unavailable");
+    if (url.includes("lobste.rs")) return lobstersJson;
+    throw new Error(`Unexpected JSON URL: ${url}`);
+  }
+  override checkedAt(_url: string) {
+    return new Date().toISOString();
+  }
+}
+function addPlatformSource(
+  store: Store,
+  id: string,
+  kind: "substack" | "medium" | "lobsters",
+  name: string,
+  config: Record<string, string>,
+) {
+  const source = {
+    id,
+    kind,
+    name,
+    enabled: true,
+    config,
+    lastSuccess: null,
+    lastAttempt: null,
+    error: null,
+  } as const;
+  store.saveSource(source as never);
+  return store.sources().find((s) => s.id === id)!;
+}
+test("live substack, medium and lobsters providers match queryWords and report enabled feeds", async () => {
+  const store = new Store(":memory:");
+  try {
+    addPlatformSource(store, "substack-test", "substack", "Substack · Test Pub", {
+      substack: "testpub",
+    });
+    addPlatformSource(store, "medium-test", "medium", "Medium · @testauthor", {
+      medium: "@testauthor",
+    });
+    addPlatformSource(store, "lobsters-test", "lobsters", "Lobste.rs · hottest", {
+      lobsters: "hottest",
+    });
+    const service = new TopicService(store, new PlatformHTTP(store));
+    const providers = service.providers();
+    assert.equal(providers.find((p) => p.id === "substack")?.enabled, true);
+    assert.match(providers.find((p) => p.id === "substack")!.name, /Substack · 1 feed/);
+    assert.equal(providers.find((p) => p.id === "medium")?.enabled, true);
+    assert.equal(providers.find((p) => p.id === "lobsters")?.enabled, true);
+    service.validateProviders(["substack", "medium", "lobsters"]);
+    const result = await service.discover("quantum computing", [
+      "substack",
+      "medium",
+      "lobsters",
+    ]);
+    // Only items matching every query word survive, one per platform.
+    assert.deepEqual(
+      result.results.map((r) => r.providerId).sort(),
+      ["lobsters", "medium", "substack"],
+    );
+    assert.ok(result.results.every((r) => r.origin === "upstream"));
+    assert.ok(result.results.every((r) => !r.title.toLowerCase().includes("cooking") && !r.title.toLowerCase().includes("garden")));
+    assert.equal(result.checks.substack.error, null);
+    assert.equal(result.checks.medium.error, null);
+    assert.equal(result.checks.lobsters.error, null);
+    assert.equal(store.items().length, 0, "discover previews without ingestion");
+  } finally {
+    store.close();
+  }
+});
+test("live platform providers report a clear error when no feeds are enabled", async () => {
+  const store = new Store(":memory:");
+  try {
+    const service = new TopicService(store, new PlatformHTTP(store));
+    assert.equal(service.providers().find((p) => p.id === "medium")?.enabled, false);
+    service.validateProviders(["medium"]);
+    const result = await service.discover("quantum", ["medium", "substack", "lobsters"]);
+    assert.equal(result.results.length, 0);
+    assert.match(result.checks.medium.error!, /No Medium feeds enabled in Sources/);
+    assert.match(result.checks.substack.error!, /No Substack feeds enabled/);
+    assert.match(result.checks.lobsters.error!, /No Lobste\.rs feeds enabled/);
+    assert.equal(result.checks.medium.lastSuccess, null);
+    assert.ok(result.checks.medium.lastAttempt);
+  } finally {
+    store.close();
+  }
+});
+test("live platform partial failure preserves results from succeeding feeds", async () => {
+  const store = new Store(":memory:");
+  try {
+    addPlatformSource(store, "medium-good", "medium", "Medium · @goodauthor", {
+      medium: "@goodauthor",
+    });
+    addPlatformSource(store, "medium-bad", "medium", "Medium · @badauthor", {
+      medium: "@badauthor",
+    });
+    const http = new PlatformHTTP(store);
+    http.failSubstrings = ["badauthor"];
+    const service = new TopicService(store, http);
+    const result = await service.discover("quantum computing", ["medium"]);
+    assert.equal(result.results.length, 1);
+    assert.equal(result.results[0].providerName, "Medium · @goodauthor");
+    assert.match(result.checks.medium.error!, /Medium · @badauthor/);
+    assert.match(result.checks.medium.error!, /feed unavailable/);
+    assert.ok(result.checks.medium.lastSuccess);
+  } finally {
+    store.close();
+  }
+});
+test("topic refresh ingests and links live medium results into the library", async () => {
+  const store = new Store(":memory:");
+  try {
+    addPlatformSource(store, "medium-test", "medium", "Medium · @testauthor", {
+      medium: "@testauthor",
+    });
+    const service = new TopicService(store, new PlatformHTTP(store));
+    const topic = service.follow("quantum computing", ["medium"]);
+    await service.refresh(topic.id, true);
+    assert.equal(store.items().length, 1);
+    assert.equal(store.items()[0].sourceId, "medium-test");
+    const story = store.stories()[0];
+    assert.deepEqual(story.followedTopicIds, [topic.id]);
+    const check = store.followedTopics()[0].checks.medium;
+    assert.ok(check.lastSuccess);
+    assert.equal(check.error, null);
+  } finally {
+    store.close();
+  }
+});
 test("failed topic ingestion reports an error without marking collection successful", async () => {
   const store = new Store(":memory:");
   try {

@@ -1,0 +1,428 @@
+/* Fieldnotes v3 — Scannable Feed Cards & Batch Progress Strip */
+/* Matches v3-workspace.html, v3-mobile.html, and v3-design-system.css tokens */
+
+.story-list {
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
+  max-height: none;
+  flex-shrink: 0;
+}
+
+/* ── v3 Card ────────────────────────────────────────────────────────────── */
+.v3-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-app);
+  cursor: pointer;
+  position: relative;
+  text-align: left;
+  width: 100%;
+  transition: background 0.12s ease;
+}
+
+.v3-card:hover {
+  background: var(--bg-hover);
+}
+
+.v3-card.selected {
+  background: var(--bg-selected);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.v3-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
+
+/* ── Top Metadata Line (single source + condensed tags) ─────────────────── */
+.v3-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--quiet);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Ensure timestamp and source never jump or disappear when actions appear */
+.v3-card-top > span:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── Title & Excerpt ────────────────────────────────────────────────────── */
+.v3-card-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.38;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  margin: 0;
+}
+
+.v3-card.read .v3-card-title {
+  color: var(--quiet);
+  font-weight: 500;
+}
+
+.v3-card-excerpt {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--quiet);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: 0;
+}
+
+/* ── Compact Triage Controls (desktop hover/focus-within reveal) ────────── */
+.v3-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 2px;
+  gap: 8px;
+}
+
+.v3-card-actions > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.v3-card-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+  white-space: nowrap;
+}
+
+.v3-card:hover .v3-card-btns,
+.v3-card.selected .v3-card-btns,
+.v3-card:focus-within .v3-card-btns {
+  opacity: 1;
+}
+
+/* Base button style scoped to card triage actions */
+.v3-card-btns .v3-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  min-width: 0;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+
+.v3-card-btns .v3-chip-btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+.v3-card-btns .v3-chip-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Active state for toggle buttons (Save, Read, 👍) */
+.v3-card-btns .v3-chip-btn.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: transparent;
+}
+
+.v3-card-btns .v3-chip-btn.ok.active {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.v3-card-btns .v3-chip-btn.warn.active {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+/* Thumbs-up SVG icon button */
+.v3-card-btns .v3-chip-btn .thumb {
+  vertical-align: -2px;
+  width: 12px;
+  height: 12px;
+}
+
+/* ── Mobile Card (≤900px) — always-visible touch targets ────────────────── */
+@media (max-width: 900px) {
+  .v3-card {
+    padding: 14px 16px;
+    gap: 8px;
+  }
+
+  .v3-card-top {
+    font-size: 11.5px;
+  }
+
+  .v3-card-title {
+    font-size: 15px;
+    line-height: 1.35;
+  }
+
+  .v3-card-excerpt {
+    font-size: 13px;
+    line-height: 1.5;
+    -webkit-line-clamp: 3;
+  }
+
+  /* Always show triage controls on mobile, icon-only, ≥36px touch targets */
+  .v3-card-btns {
+    opacity: 1;
+    gap: 8px;
+  }
+
+  .v3-card-btns .v3-chip-btn {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border-radius: var(--radius-sm);
+    font-size: 0; /* hide text, show only icon */
+  }
+
+  .v3-card-btns .v3-chip-btn .thumb {
+    width: 18px;
+    height: 18px;
+  }
+
+  /* Save icon */
+  .v3-card-btns .v3-chip-btn[data-action="save"] svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  /* Read icon */
+  .v3-card-btns .v3-chip-btn[data-action="read"] svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  /* Dismiss icon */
+  .v3-card-btns .v3-chip-btn[data-action="dismiss"] svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  /* Open/External link icon */
+  .v3-card-btns .v3-chip-btn[data-action="open"] svg {
+    width: 18px;
+    height: 18px;
+  }
+}
+
+/* ── Briefing Category Headers ─────────────────────────────────────────── */
+.briefing-category-header {
+  padding: 10px 16px 8px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--bg-rail);
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.briefing-category-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--quiet);
+}
+
+.briefing-category-count {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--quiet);
+  background: var(--bg-elevated);
+  padding: 1px 6px;
+  border-radius: 8px;
+}
+
+/* ── Batch Summary Progress Strip ──────────────────────────────────────── */
+.v3-progress-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-rail);
+  flex-wrap: wrap;
+}
+
+.v3-progress-strip-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.v3-progress-strip-bar {
+  flex: 1;
+  min-width: 120px;
+  height: 6px;
+  background: var(--bg-elevated);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.v3-progress-strip-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 3px;
+  transition: width 0.2s ease;
+}
+
+.v3-progress-strip-cancel {
+  flex-shrink: 0;
+}
+
+.v3-progress-strip-cached {
+  font-size: 11px;
+  color: var(--quiet);
+  white-space: nowrap;
+}
+
+/* Mobile progress strip */
+@media (max-width: 900px) {
+  .v3-progress-strip {
+    padding: 10px 14px;
+    gap: 8px;
+  }
+
+  .v3-progress-strip-label {
+    font-size: 11.5px;
+    order: 1;
+    width: 100%;
+  }
+
+  .v3-progress-strip-bar {
+    order: 2;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .v3-progress-strip-cancel {
+    order: 3;
+  }
+
+  .v3-progress-strip-cached {
+    order: 4;
+    width: 100%;
+    margin-top: 4px;
+  }
+}
+
+/* ── Empty State ───────────────────────────────────────────────────────── */
+.empty-list {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 16px;
+  color: var(--quiet);
+  text-align: center;
+  gap: 8px;
+}
+
+.empty-list > span {
+  font-family: var(--mono);
+  font-size: 28px;
+  color: var(--muted);
+}
+
+.empty-list p {
+  font-size: 13px;
+  max-width: 280px;
+}
+
+/* ── Status Icons (read/saved/note) — WCAG AA contrast ─────────────────── */
+.v3-card-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--quiet);
+  font-size: 11px;
+}
+
+.v3-card-status .saved-icon {
+  color: var(--accent);
+}
+
+.v3-card-status .read-icon {
+  color: var(--ok);
+}
+
+.v3-card-status .note-icon {
+  color: var(--warn);
+}
+
+/* Light theme overrides for WCAG AA */
+:root[data-theme="light"] .v3-card-status .saved-icon {
+  color: var(--accent);
+}
+
+:root[data-theme="light"] .v3-card-status .read-icon {
+  color: var(--ok);
+}
+
+:root[data-theme="light"] .v3-card-status .note-icon {
+  color: var(--warn);
+}
+
+/* ── Source badge color tokens (from v3-design-system) ─────────────────── */
+/* These are used inline in StoryList.tsx via sourceBadgeInfo() */
+.badge-arxiv { background: #ede9fe; color: #6d28d9; }
+:root[data-theme="dark"] .badge-arxiv { background: #2e1065; color: #c4b5fd; }
+
+.badge-hf { background: #fef3c7; color: #b45309; }
+:root[data-theme="dark"] .badge-hf { background: #451a03; color: #fcd34d; }
+
+.badge-gh { background: #f1f5f9; color: #1e293b; }
+:root[data-theme="dark"] .badge-gh { background: #1e293b; color: #cbd5e1; }
+
+.badge-hn { background: #ffedd5; color: #c2410c; }
+:root[data-theme="dark"] .badge-hn { background: #431407; color: #fdba74; }
+
+.badge-reddit { background: #fee2e2; color: #b91c1c; }
+:root[data-theme="dark"] .badge-reddit { background: #450a0a; color: #fca5a5; }
+
+.badge-medium { background: #d1fae5; color: #047857; }
+:root[data-theme="dark"] .badge-medium { background: #022c22; color: #6ee7b7; }
+
+.badge-substack { background: #ffedd5; color: #ea580c; }
+:root[data-theme="dark"] .badge-substack { background: #431407; color: #fb923c; }
+
+.badge-lobsters { background: #ffe4e6; color: #be123c; }
+:root[data-theme="dark"] .badge-lobsters { background: #4c0519; color: #fda4af; }
+
+.badge-bluesky { background: #e0f2fe; color: #0369a1; }
+:root[data-theme="dark"] .badge-bluesky { background: #082f49; color: #7dd3fc; }
+
+.badge-openreview { background: #ede9fe; color: #7c3aed; }
+:root[data-theme="dark"] .badge-openreview { background: #2e1065; color: #ddd6fe; }
+
+.badge-rss { background: var(--bg-elevated); color: var(--quiet); }

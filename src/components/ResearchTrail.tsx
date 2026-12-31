@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowUpRight, RefreshCw, X } from "lucide-react";
+import { ArrowUpRight, Plus, RefreshCw, X } from "lucide-react";
 import { useTrail } from "../hooks/useTrail";
 import { compareVersions } from "../../shared/trail.ts";
 import type { TrailLink } from "../../shared/types.ts";
@@ -108,9 +108,10 @@ export function ResearchTrail({ groupId }: { groupId: number }) {
           {error}
         </p>
       )}
-      <section className="trail-section">
+      <section className="trail-section trail-card">
         <h4>
-          Code <span>{trail.code.length}</span>
+          Verified Code Repositories{" "}
+          <span className="v3-tag">{trail.code.length}</span>
         </h4>
         {trail.code.length ? (
           <ul>{trail.code.map(renderLink)}</ul>
@@ -120,8 +121,11 @@ export function ResearchTrail({ groupId }: { groupId: number }) {
           </p>
         )}
       </section>
-      <section className="trail-section">
-        <h4>Versions & changes</h4>
+      <section className="trail-section trail-card">
+        <h4>Version History &amp; Metadata Diff</h4>
+        <p className="field-note">
+          Metadata &amp; abstract only — not full PDF
+        </p>
         {latest ? (
           <>
             <div className="version-list">
@@ -159,8 +163,7 @@ export function ResearchTrail({ groupId }: { groupId: number }) {
             {changes && (
               <div className="version-changes">
                 <p className="field-note">
-                  Title, abstract and author comments only. Full PDFs were not
-                  compared.
+                  Title, abstract and author comments only.
                 </p>
                 {changes.titleChanged && (
                   <p>
@@ -226,9 +229,10 @@ export function ResearchTrail({ groupId }: { groupId: number }) {
           </p>
         )}
       </section>
-      <section className="trail-section">
+      <section className="trail-section trail-card">
         <h4>
-          Follow-ups <span>{trail.followUps.length}</span>
+          Citations &amp; Follow-ups{" "}
+          <span className="v3-tag">{trail.followUps.length}</span>
         </h4>
         {trail.followUps.length ? (
           <>
@@ -274,8 +278,10 @@ export function ResearchTrail({ groupId }: { groupId: number }) {
           Source checks.
         </p>
       )}
-      <details className="add-trail">
-        <summary>Add a known link</summary>
+      <details className="add-trail trail-card">
+        <summary className="v3-add-link">
+          <Plus size={12} /> Add link
+        </summary>
         <form
           onSubmit={async (e) => {
             e.preventDefault();

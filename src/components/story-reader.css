@@ -1,0 +1,537 @@
+/* v3 reader: header triage, tabs, inline depth, AI project card, trail cards.
+   Scoped to the reader so it composes with the global styles. min touch 36px. */
+
+.reader .reader-back {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 6px 10px;
+  margin: 0 0 8px -10px;
+  background: var(--bg-surface, transparent);
+}
+@media (min-width: 901px) {
+  .reader .reader-back {
+    display: none;
+  }
+}
+
+.reader .v3-reader-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+}
+
+.reader .v3-kicker {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.reader .v3-reader-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.reader .v3-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm, 6px);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.reader .v3-action-btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+.reader .v3-action-btn.selected-action,
+.reader .v3-action-btn[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.reader .v3-sep {
+  width: 1px;
+  height: 20px;
+  background: var(--border-subtle);
+  margin: 0 2px;
+}
+
+.reader .v3-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px 18px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--border-subtle);
+  margin: 14px 0 16px;
+}
+
+.reader .v3-tab,
+.reader .v3-tabs > button {
+  min-height: 36px;
+  padding: 8px 2px 9px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--quiet);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: transparent;
+  border-top: 0;
+  border-left: 0;
+  border-right: 0;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.reader .v3-tab:hover,
+.reader .v3-tabs > button:hover {
+  color: var(--ink);
+}
+
+.reader .v3-tab.active,
+.reader .v3-tabs > button.active {
+  color: var(--ink);
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+
+.reader .v3-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.reader .v3-depth-seg {
+  display: inline-flex;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  padding: 3px;
+  gap: 2px;
+  flex-wrap: wrap;
+}
+
+.reader .v3-depth-seg button {
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--quiet);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.reader .v3-depth-seg button.active {
+  background: var(--bg-surface);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+
+.reader .v3-depth-seg button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.reader .v3-summary-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.reader .v3-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 22px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--bg-elevated);
+  color: var(--quiet);
+  white-space: nowrap;
+}
+
+.reader .v3-tag.accent {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.reader .v3-model-status {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.reader .v3-project-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md, 9px);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 14px;
+  min-width: 0;
+}
+
+.reader .v3-project-card.flush {
+  margin-top: 0;
+}
+
+.reader .v3-project-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.reader .v3-project-title {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 600;
+  margin-right: auto;
+}
+
+.reader .v3-model-tag {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--info-soft, var(--bg-selected));
+  color: var(--info, var(--ink));
+}
+
+.reader .v3-project-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm, 6px);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.reader .v3-project-btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+.reader .v3-project-btn.primary {
+  background: var(--ink);
+  color: var(--bg-app);
+  border-color: transparent;
+  font-weight: 600;
+}
+
+.reader .v3-project-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.reader .v3-steps-header {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 600;
+  margin-top: 4px;
+}
+
+.reader .v3-step-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reader .v3-step-item {
+  display: flex;
+}
+
+.reader .v3-step-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 36px;
+  padding: 7px 6px;
+  margin: 0 -6px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink);
+  cursor: pointer;
+  border-radius: var(--radius-sm, 6px);
+}
+
+.reader .v3-step-label:hover {
+  background: var(--bg-hover);
+}
+
+.reader .v3-step-label input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  margin-top: 1px;
+  accent-color: var(--ok, var(--accent));
+  cursor: pointer;
+}
+
+.reader .v3-step-label.done .v3-step-text {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.reader .v3-project-section {
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.reader .v3-project-name {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.reader .v3-project-desc {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--quiet);
+  margin: 0 0 10px;
+}
+
+.reader .v3-project-desc strong {
+  color: var(--ink);
+}
+
+.reader .v3-milestones {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.reader .v3-milestone {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink);
+}
+
+.reader .v3-milestone-num {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.reader .v3-project-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.reader .v3-proj-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--accent);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  padding: 6px 2px;
+}
+
+.reader .v3-mini-goal {
+  font-size: 12.5px;
+  color: var(--quiet);
+  line-height: 1.5;
+  margin: 0;
+}
+
+.reader .v3-mini-goal strong {
+  color: var(--ink);
+}
+
+.reader .v3-regen-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--quiet);
+}
+
+.reader .v3-matched {
+  display: flex;
+  align-items: center;
+  gap: 6px 14px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--quiet);
+}
+
+.reader .v3-matched-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.reader .v3-matched-value {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* Research trail cards (ResearchTrail.tsx) */
+.research-trail .trail-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md, 9px);
+  padding: 14px 16px;
+  margin-top: 12px;
+  min-width: 0;
+}
+
+.research-trail .trail-card > h4 {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 600;
+  margin: 0 0 10px;
+}
+
+.research-trail .trail-card > h4 .v3-tag {
+  margin-left: 6px;
+  vertical-align: 1px;
+}
+
+.research-trail .v3-add-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  margin-top: 8px;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm, 6px);
+  border: 1px dashed var(--border-strong);
+  background: transparent;
+  color: var(--quiet);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.research-trail .v3-add-link:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.research-trail details.add-trail > summary {
+  list-style: none;
+}
+
+.research-trail details.add-trail > summary::-webkit-details-marker {
+  display: none;
+}
+
+@media (max-width: 480px) {
+  .reader .v3-reader-header {
+    flex-direction: column;
+  }
+
+  .reader .v3-action-btn,
+  .reader .v3-project-btn,
+  .reader .v3-tab,
+  .reader .v3-tabs > button,
+  .reader .v3-depth-seg button {
+    min-height: 40px;
+  }
+
+  .reader .v3-step-label input[type="checkbox"] {
+    width: 22px;
+    height: 22px;
+  }
+
+  .reader .v3-project-card {
+    padding: 14px;
+  }
+
+  .reader {
+    overflow-x: hidden;
+  }
+
+  .reader .v3-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .reader .v3-tabs::-webkit-scrollbar {
+    display: none;
+  }
+}

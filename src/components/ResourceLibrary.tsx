@@ -1,14 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowUpRight,
-  Check,
   Download,
-  Github,
-  Plus,
   RefreshCw,
-  Search,
-  Sparkles,
-  Trash2,
   Upload,
   X,
 } from "lucide-react";
@@ -33,25 +27,125 @@ import {
   DISCOVERY_DIRECTORIES,
   directoryForSource,
 } from "../../shared/discovery-sources.ts";
-const DIRECTORY_INITIALS: Record<string, string> = {
-  producthunt: "PH",
-  alternativeto: "AT",
-  betalist: "BL",
-  startupbase: "SB",
-  microlaunch: "ML",
-  uneed: "U",
-  toolify: "T",
-  theresanaiforthat: "AI",
-  saashub: "SH",
-  futurepedia: "F",
-  launched: "L",
-};
+
 const group = (s: Source) =>
   directoryForSource(s)?.id ||
   s.resourceId ||
   (s.kind === "openreview" && s.config.venue?.startsWith("NeurIPS.cc/")
     ? "neurips"
     : s.kind);
+
+const BADGE_CLASS: Record<string, string> = {
+  arxiv: "arxiv",
+  "hf-papers": "hf",
+  github: "github",
+  substack: "substack",
+  hn: "hn",
+  openreview: "openreview",
+  reddit: "reddit",
+  rss: "rss",
+  lobsters: "lobsters",
+  medium: "medium",
+  bluesky: "bluesky",
+  neurips: "openreview",
+};
+
+const BADGE_LABEL: Record<string, string> = {
+  arxiv: "aX",
+  "hf-papers": "HF",
+  github: "GH",
+  substack: "S",
+  hn: "HN",
+  openreview: "OR",
+  reddit: "r/",
+  rss: "RSS",
+  lobsters: "L",
+  medium: "M",
+  bluesky: "B",
+  neurips: "N",
+};
+
+function safeHostname(url?: string): string {
+  if (!url) return "";
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return url;
+  }
+}
+
+function sourceTargetSummary(s: Source): string {
+  if (s.config.categories?.length) return s.config.categories.join(", ");
+  if (s.config.repo) return s.config.repo;
+  if (s.config.subreddit) return `r/${s.config.subreddit}`;
+  if (s.config.venue) return s.config.venue;
+  if (s.config.url) return safeHostname(s.config.url);
+  if (s.config.actor) return `@${s.config.actor}`;
+  if (s.config.medium) return s.config.medium;
+  if (s.config.substack) return s.config.substack;
+  if (s.config.lobsters) return s.config.lobsters;
+  return "";
+}
+
+function fieldValueFromSource(
+  field: Resource["field"] | undefined,
+  s?: Source,
+): string {
+  if (!field || !s) return "";
+  switch (field) {
+    case "categories":
+      return (s.config.categories || []).join(", ");
+    case "repo":
+      return s.config.repo || "";
+    case "venue":
+      return s.config.venue || "";
+    case "url":
+      return s.config.url || "";
+    case "actor":
+      return s.config.actor || "";
+    case "subreddit":
+      return s.config.subreddit || "";
+    case "medium":
+      return s.config.medium || "";
+    case "substack":
+      return s.config.substack || "";
+    case "lobsters":
+      return s.config.lobsters || "";
+  }
+}
+
+function fieldPromptLabel(field: Resource["field"]): string {
+  switch (field) {
+    case "repo":
+      return "Repository (owner/repo)";
+    case "venue":
+      return "Venue ID";
+    case "actor":
+      return "Account handle";
+    case "subreddit":
+      return "Subreddit name or URL";
+    case "medium":
+      return "Author (@handle), publication, #tag, or URL";
+    case "substack":
+      return "Publication subdomain, @handle, or URL";
+    case "lobsters":
+      return "Feed ('hottest' or tag like ai, ml, plt, security)";
+    case "url":
+      return "Blog, Substack, or RSS/Atom URL";
+    default:
+      return "Categories (comma-separated)";
+  }
+}
+
+type DraftState = {
+  resource: Resource;
+  editing?: Source;
+  input: string;
+  name: string;
+  customName: boolean;
+  formError: string;
+};
+
 export function ResourceLibrary({
   resources,
   sources,
@@ -69,20 +163,40 @@ export function ResourceLibrary({
   syncing: boolean;
   initialCategory?: string;
 }) {
-  const [category, setCategory] = useState(initialCategory);
+  const [activeTab, setActiveTab] = useState<
+    "active" | "catalog" | "discovery" | "github" | "opml"
+  >(initialCategory === "GitHub Stars" ? "github" : "active");
   useEffect(() => {
-    setCategory(initialCategory);
+    if (initialCategory === "GitHub Stars") setActiveTab("github");
+    else setActiveTab("active");
   }, [initialCategory]);
-  const [query, setQuery] = useState("");
+
   const [smartInput, setSmartInput] = useState("");
   const [smartError, setSmartError] = useState("");
   const [opmlNotice, setOpmlNotice] = useState("");
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<DraftState | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<{
     resourceId: string;
     message: string;
   } | null>(null);
   const [busy, setBusy] = useState("");
+
+  useEffect(() => {
+    if (!openMenuId) return;
+    const close = () => setOpenMenuId(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenMenuId(null);
+    };
+    window.addEventListener("click", close);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [openMenuId]);
+
   async function save(source: Source) {
     setError(null);
     setBusy(source.id);
@@ -96,20 +210,26 @@ export function ResourceLibrary({
       setBusy("");
     }
   }
-  async function remove(source: Source) {
+
+  async function remove(id: string) {
     if (!onRemove) return false;
     setError(null);
-    setBusy(source.id);
+    setBusy(id);
     try {
-      await onRemove(source.id);
+      await onRemove(id);
       return true;
     } catch (e) {
-      setError({ resourceId: group(source), message: (e as Error).message });
+      const target = sources.find((s) => s.id === id);
+      setError({
+        resourceId: target ? group(target) : id,
+        message: (e as Error).message,
+      });
       return false;
     } finally {
       setBusy("");
     }
   }
+
   function handleExportOpml() {
     const xml = exportOpml(sources);
     const blob = new Blob([xml], { type: "text/x-opml;charset=utf-8" });
@@ -120,6 +240,7 @@ export function ResourceLibrary({
     link.click();
     URL.revokeObjectURL(url);
   }
+
   async function handleImportOpmlFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -159,6 +280,7 @@ export function ResourceLibrary({
       setSmartError((err as Error).message);
     }
   }
+
   const detectedPreview = (() => {
     if (!smartInput.trim()) return null;
     try {
@@ -167,6 +289,7 @@ export function ResourceLibrary({
       return null;
     }
   })();
+
   async function handleSmartAdd() {
     setSmartError("");
     try {
@@ -198,307 +321,99 @@ export function ResourceLibrary({
       setSmartError((e as Error).message);
     }
   }
-  const matchingResources = resources
-    .filter((r) => {
-      if (category === "GitHub Stars") return false;
-      if (category !== "All" && r.category !== category) return false;
-      const feeds = sources.filter((s) => group(s) === r.id);
-      const searchable = [
-        r.name,
-        r.description,
-        r.category,
-        ...feeds.map(
-          (s) => `${s.name} ${Object.values(s.config).flat().join(" ")}`,
-        ),
-      ].join(" ");
-      return searchable.toLowerCase().includes(query.trim().toLowerCase());
-    })
-    .sort((a, b) => Number(!!a.unavailable) - Number(!!b.unavailable));
-  function openGithubStars() {
-    setCategory("GitHub Stars");
-    requestAnimationFrame(() => {
-      document
-        .getElementById("github-stars-explorer")
-        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+
+  function openConfigurator(resource: Resource, editing?: Source) {
+    setDraft({
+      resource,
+      editing,
+      input:
+        fieldValueFromSource(resource.field, editing) ||
+        fieldValueFromSource(resource.field, resource.preset),
+      name: editing?.name || resource.preset?.name || resource.name,
+      customName: !!editing,
+      formError: "",
     });
   }
-  return (
-    <section className="page resource-page">
-      <div className="page-title">
-        <div>
-          <h1>Sources</h1>
-          <p className="sources-intro">
-            Follow research, tools, launches, and discussions. Choose a source
-            below, explore GitHub star collections, or paste a source name,
-            website, feed, or repository.
-          </p>
-        </div>
-        <div
-          style={{
-            display: "flex",
-            gap: "8px",
-            flexWrap: "wrap",
-            alignItems: "center",
-          }}
-        >
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".opml,.xml,text/xml"
-            style={{ display: "none" }}
-            onChange={(e) => void handleImportOpmlFile(e)}
-          />
-          <button
-            type="button"
-            className="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={!!busy}
-            title="Import subscriptions from an OPML file"
-          >
-            <Upload size={13} /> Import OPML
-          </button>
-          <button
-            type="button"
-            className="button"
-            onClick={handleExportOpml}
-            title="Export your feeds as an OPML file"
-          >
-            <Download size={13} /> Export OPML
-          </button>
-          <button className="button" onClick={onRefresh} disabled={syncing}>
-            <RefreshCw size={14} className={syncing ? "spin" : ""} />
-            {syncing ? "Checking sources…" : "Check for updates"}
-          </button>
-        </div>
-      </div>
-      <form
-        className="smart-source-bar"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void handleSmartAdd();
-        }}
-      >
-        <div className="smart-source-row">
-          <Sparkles size={15} className="smart-source-icon" />
-          <input
-            type="text"
-            aria-label="Quick add a source name or URL"
-            placeholder="Product Hunt, AlternativeTo, any blog URL, r/subreddit, or owner/repo…"
-            value={smartInput}
-            onChange={(e) => {
-              setSmartInput(e.target.value);
-              setSmartError("");
-            }}
-            disabled={!!busy}
-          />
-          {detectedPreview && (
-            <span className="smart-source-badge">{detectedPreview.name}</span>
-          )}
-          <button
-            type="submit"
-            className="button primary"
-            disabled={!smartInput.trim() || !!busy}
-          >
-            <Plus size={13} />
-            Add source
-          </button>
-        </div>
-        {smartError && (
-          <p className="error-message smart-source-error" role="alert">
-            {smartError}
-          </p>
-        )}
-        {opmlNotice && (
-          <p className="field-note" role="status" style={{ marginTop: "6px" }}>
-            {opmlNotice}
-          </p>
-        )}
-      </form>
-      <div className="sources-overview">
-        <span>
-          <strong>{sources.filter((s) => s.enabled).length}</strong> active
-          feeds
-        </span>
-        <span>Updates every 45 minutes while the app is running</span>
-        <label className="source-search">
-          <Search size={16} />
-          <input
-            type="search"
-            aria-label="Find a source"
-            placeholder="Find a source…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </label>
-      </div>
-      <div className="category-tabs" aria-label="Source categories">
-        {[
-          "All",
-          "Research",
-          "Code",
-          "GitHub Stars",
-          "Discovery",
-          "Discussion",
-          "Writing",
-          "Social",
-        ].map((c) => (
-          <button
-            key={c}
-            className={category === c ? "active" : ""}
-            aria-pressed={category === c}
-            onClick={() => setCategory(c)}
-          >
-            {c}
-          </button>
-        ))}
-      </div>
-      {category === "Discovery" && (
-        <div className="discovery-sources-intro">
-          <h2>Discover tools & launches</h2>
-          <p>
-            Product Hunt, AlternativeTo News, BetaList, and the StartupBase blog
-            have verified public feeds. Other directories show their current
-            availability.
-          </p>
-        </div>
-      )}
-      {category !== "GitHub Stars" && (
-        <div className="resource-grid">
-          {matchingResources.map((r) => (
-            <ResourceCard
-              key={r.id}
-              resource={r}
-              sources={sources.filter((s) => group(s) === r.id)}
-              save={save}
-              remove={onRemove ? remove : undefined}
-              busy={busy}
-              error={error?.resourceId === r.id ? error.message : ""}
-              onExploreGithubStars={
-                r.id === "github" ? openGithubStars : undefined
-              }
-            />
-          ))}
-        </div>
-      )}
-      {category !== "GitHub Stars" && !matchingResources.length && (
-        <p className="sources-empty">
-          No sources match.{" "}
-          <button
-            className="text-link"
-            onClick={() => {
-              setQuery("");
-              setCategory("All");
-            }}
-          >
-            Show all sources
-          </button>
-        </p>
-      )}
-      {(category === "GitHub Stars" || category === "Code") && (
-        <OpenSource sources={sources} onSave={onSave} embedded />
-      )}
-      <p className="footnote">
-        Pause a feed with its switch. Previously collected items stay in your
-        library. Your source choices are saved on this computer.
-      </p>
-    </section>
-  );
-}
-function ResourceCard({
-  resource: r,
-  sources,
-  save,
-  remove,
-  busy,
-  error,
-  onExploreGithubStars,
-}: {
-  resource: Resource;
-  sources: Source[];
-  save: (s: Source) => Promise<boolean>;
-  remove?: (s: Source) => Promise<boolean>;
-  busy: string;
-  error: string;
-  onExploreGithubStars?: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [input, setInput] = useState("");
-  const [editing, setEditing] = useState<string | null>(null);
-  const [name, setName] = useState("");
-  const [customName, setCustomName] = useState(false);
-  const [formError, setFormError] = useState("");
-  const active = sources.filter((s) => s.enabled);
-  const directory = DISCOVERY_DIRECTORIES.find((site) => site.id === r.id);
-  const errors = active.filter((s) => s.error);
-  const currentValue = (s: Source) =>
-    r.field === "categories"
-      ? s.config.categories?.join(", ")
-      : r.field
-        ? s.config[r.field] || ""
-        : "";
-  function start(source?: Source) {
-    setFormError("");
-    setEditing(source?.id || null);
-    setInput(
-      source
-        ? String(currentValue(source))
-        : String(r.preset ? currentValue(r.preset) : ""),
-    );
-    setName(source?.name || r.preset?.name || r.name);
-    setCustomName(!!source);
-    setOpen(true);
+
+  function updateDraftInput(value: string) {
+    setDraft((prev) => {
+      if (!prev) return prev;
+      let nextName = prev.name;
+      if (!prev.customName) {
+        const field = prev.resource.field;
+        if (field === "subreddit") {
+          try {
+            nextName = `Reddit · r/${normalizeSubreddit(value)}`;
+          } catch {
+            nextName = prev.resource.name;
+          }
+        } else if (field === "medium") {
+          try {
+            nextName = mediumDisplayName(value);
+          } catch {
+            nextName = prev.resource.name;
+          }
+        } else if (field === "substack") {
+          try {
+            nextName = substackDisplayName(value);
+          } catch {
+            nextName = prev.resource.name;
+          }
+        } else if (field === "lobsters") {
+          const cleaned =
+            value.replace(/^tag:/i, "").trim().toLowerCase() || "hottest";
+          nextName =
+            cleaned === "hottest"
+              ? "Lobste.rs · Hottest"
+              : `Lobste.rs · #${cleaned}`;
+        } else if (field === "url") {
+          nextName = inferFeedName(value);
+        }
+      }
+      return { ...prev, input: value, name: nextName, formError: "" };
+    });
   }
-  async function add() {
-    if (!r.preset) return;
-    const previous = sources.find((s) => s.id === editing);
+
+  async function saveDraft() {
+    if (!draft) return;
+    const { resource, editing, input, name } = draft;
+    const kind = editing?.kind || resource.preset?.kind || resource.kind;
+    if (!kind) return;
     const raw = input.trim();
-    setFormError("");
     let normalizedValue = raw;
-    if (r.field === "subreddit") {
-      try {
+    try {
+      if (resource.field === "subreddit") {
         normalizedValue = normalizeSubreddit(raw);
-      } catch (error) {
-        setFormError((error as Error).message);
-        return;
-      }
-    } else if (r.field === "medium") {
-      try {
+      } else if (resource.field === "medium") {
         normalizedValue = normalizeMedium(raw);
-      } catch (error) {
-        setFormError((error as Error).message);
-        return;
-      }
-    } else if (r.field === "substack") {
-      try {
+      } else if (resource.field === "substack") {
         normalizedValue = normalizeSubstack(raw);
-      } catch (error) {
-        setFormError((error as Error).message);
-        return;
-      }
-    } else if (r.field === "lobsters") {
-      const cleaned =
-        raw.replace(/^tag:/i, "").trim().toLowerCase() || "hottest";
-      if (!/^[a-z0-9_-]{1,40}$/.test(cleaned)) {
-        setFormError(
-          "Use 'hottest' or a Lobste.rs tag such as ai, ml, plt, or security",
-        );
-        return;
-      }
-      normalizedValue = cleaned;
-    } else if (r.field === "url") {
-      try {
+      } else if (resource.field === "lobsters") {
+        const cleaned =
+          raw.replace(/^tag:/i, "").trim().toLowerCase() || "hottest";
+        if (!/^[a-z0-9_-]{1,40}$/.test(cleaned)) {
+          throw new Error(
+            "Use 'hottest' or a Lobste.rs tag such as ai, ml, plt, or security",
+          );
+        }
+        normalizedValue = cleaned;
+      } else if (resource.field === "url") {
         normalizedValue = normalizeFeedUrl(raw);
-      } catch (error) {
-        setFormError((error as Error).message);
-        return;
       }
+    } catch (err) {
+      setDraft((prev) =>
+        prev ? { ...prev, formError: (err as Error).message } : prev,
+      );
+      return;
     }
-    const config = {
-      ...(previous?.config || r.preset.config),
-      ...(r.field
+
+    const baseConfig = editing?.config || resource.preset?.config || {};
+    const config: Source["config"] = {
+      ...baseConfig,
+      ...(resource.field
         ? {
-            [r.field]:
-              r.field === "categories"
+            [resource.field]:
+              resource.field === "categories"
                 ? raw
                     .split(",")
                     .map((v) => v.trim())
@@ -507,485 +422,631 @@ function ResourceCard({
           }
         : {}),
     };
-    const saved = await save({
-      ...r.preset,
-      ...previous,
-      id: previous?.id || `${r.id}-${crypto.randomUUID().slice(0, 8)}`,
-      name: name.trim() || r.name,
-      resourceId: r.id,
+
+    const ok = await save({
+      id: editing?.id || `${resource.id}-${crypto.randomUUID().slice(0, 8)}`,
+      kind,
+      resourceId: editing?.resourceId || resource.id,
+      name: name.trim() || resource.name,
       config,
-      enabled: previous?.enabled ?? true,
+      enabled: editing?.enabled ?? true,
+      lastAttempt: editing?.lastAttempt ?? null,
+      lastSuccess: editing?.lastSuccess ?? null,
+      error: editing?.error ?? null,
     });
-    if (saved) setOpen(false);
+    if (ok) setDraft(null);
   }
-  function configure(value: string) {
-    setInput(value);
-    setFormError("");
-    if (!customName) {
-      if (r.field === "subreddit") {
-        try {
-          setName(`Reddit · r/${normalizeSubreddit(value)}`);
-        } catch {
-          setName(r.name);
-        }
-      } else if (r.field === "medium") {
-        try {
-          setName(mediumDisplayName(value));
-        } catch {
-          setName(r.name);
-        }
-      } else if (r.field === "substack") {
-        try {
-          setName(substackDisplayName(value));
-        } catch {
-          setName(r.name);
-        }
-      } else if (r.field === "lobsters") {
-        const cleaned =
-          value.replace(/^tag:/i, "").trim().toLowerCase() || "hottest";
-        setName(
-          cleaned === "hottest"
-            ? "Lobste.rs · Hottest"
-            : `Lobste.rs · #${cleaned}`,
-        );
-      } else if (r.field === "url") {
-        setName(inferFeedName(value));
-      }
-    }
-  }
+
+  const needsAttention = sources.filter((s) => s.enabled && s.error);
+  const attentionCount = needsAttention.length;
+
+  // Include all configured sources (enabled AND paused) so paused feeds can be resumed.
+  const activeFeeds = [...sources].sort((a, b) => {
+    if (a.error && !b.error) return -1;
+    if (!a.error && b.error) return 1;
+    if (a.enabled !== b.enabled) return a.enabled ? -1 : 1;
+    return (b.lastSuccess || "").localeCompare(a.lastSuccess || "");
+  });
+
+  const catalogResources = resources.filter(
+    (r) => !DISCOVERY_DIRECTORIES.some((d) => d.id === r.id),
+  );
+  const discoveryDirectories = DISCOVERY_DIRECTORIES;
+
   return (
-    <article
-      className={`resource-card ${directory ? "directory-card" : ""} ${r.unavailable ? "unavailable" : ""}`}
-    >
-      <div className="resource-heading">
-        <span className={`resource-letter ${r.id}`}>
-          {directory
-            ? DIRECTORY_INITIALS[directory.id] || "↗"
-            : r.id === "arxiv"
-              ? "aχ"
-              : r.id === "hf-papers"
-                ? "HF"
-                : r.id === "github"
-                  ? "GH"
-                  : r.id === "neurips"
-                    ? "N"
-                    : r.id === "openreview"
-                      ? "OR"
-                      : r.id === "hn"
-                        ? "Y"
-                        : r.id === "reddit"
-                          ? "r/"
-                          : r.id === "lobsters"
-                            ? "L"
-                            : r.id === "medium"
-                              ? "M"
-                              : r.id === "substack"
-                                ? "S"
-                                : r.id === "bluesky"
-                                  ? "B"
-                                  : r.id === "x"
-                                    ? "𝕏"
-                                    : "↗"}
-        </span>
-        <span className="resource-category">{r.category}</span>
-        <a
-          href={r.docs}
-          target="_blank"
-          rel="noreferrer"
-          title={`${r.name} documentation`}
-          aria-label={`${r.name} documentation`}
-        >
-          <ArrowUpRight size={16} />
-        </a>
-      </div>
-      <h2>{r.name}</h2>
-      <p>{r.description}</p>
-      {onExploreGithubStars && (
-        <button
-          type="button"
-          className="github-stars-callout"
-          onClick={onExploreGithubStars}
-        >
-          <Github size={13} />
-          <span>Browse GitHub star collections</span>
-          <ArrowUpRight size={13} />
-        </button>
-      )}
-      {r.connectionLabel && (
-        <p className="source-transport">{r.connectionLabel}</p>
-      )}
-      {r.caveat && <p className="source-caveat">{r.caveat}</p>}
-      {r.unavailable ? (
-        <div className="resource-unavailable">
-          <span>{directory ? "Not connected" : "Unavailable"}</span>
-          <p>{r.unavailable}</p>
-          {directory && (
-            <a
-              className="directory-visit-link"
-              href={directory.website}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Browse {directory.name} <ArrowUpRight size={12} />
-            </a>
+    <main className="page v3-subpage sources-page">
+      {/* Smart Add & Actions Bar */}
+      <form
+        className="v3-toolbar"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void handleSmartAdd();
+        }}
+      >
+        <div className="v3-smart-add">
+          <label htmlFor="smart-input">Smart Add</label>
+          <input
+            type="text"
+            id="smart-input"
+            className="v3-smart-input"
+            placeholder="Paste URL, @handle, r/subreddit, owner/repo, or cs.LG…"
+            autoComplete="off"
+            value={smartInput}
+            onChange={(e) => {
+              setSmartInput(e.target.value);
+              setSmartError("");
+            }}
+            disabled={!!busy}
+          />
+          {detectedPreview && (
+            <span className="v3-detected">{detectedPreview.name}</span>
           )}
-        </div>
-      ) : (
-        <>
-          <div className="resource-connection">
-            <span
-              className={`connection-dot ${errors.length ? "warning" : active.length ? "on" : ""}`}
+          <button
+            type="submit"
+            className="v3-chip-btn primary"
+            disabled={!smartInput.trim() || !!busy}
+          >
+            Add
+          </button>
+          <div className="v3-toolbar-actions">
+            <button
+              className="v3-chip-btn"
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={!!busy}
+            >
+              <Upload size={12} /> Import OPML
+            </button>
+            <button
+              className="v3-chip-btn"
+              type="button"
+              onClick={handleExportOpml}
+              disabled={!sources.length}
+            >
+              <Download size={12} /> Export OPML
+            </button>
+            <button
+              className="v3-chip-btn"
+              type="button"
+              onClick={onRefresh}
+              disabled={syncing}
+            >
+              <RefreshCw size={12} className={syncing ? "spin" : ""} />
+              {syncing ? "Checking…" : "Refresh all"}
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".opml,.xml,text/xml"
+              style={{ display: "none" }}
+              onChange={(e) => void handleImportOpmlFile(e)}
             />
-            <span>
-              {errors.length
-                ? "Needs attention"
-                : active.length
-                  ? `${active.length} ${active.length === 1 ? "feed" : "feeds"} on`
-                  : sources.length
-                    ? "Paused"
-                    : "Ready to add"}
-            </span>
-            {(!directory || !sources.length) && (
-              <button
-                className="quiet-button"
-                onClick={() => start()}
-                disabled={!!busy}
-                aria-expanded={open}
-                aria-label={`${sources.length ? "Add another" : "Add"} ${r.name} feed`}
-              >
-                <Plus size={13} />
-                {sources.length ? "Add another" : "Add source"}
-              </button>
-            )}
           </div>
-          {sources.length > 0 && (
-            <div className="connected-feeds">
-              {sources.map((s) => (
-                <div className="connected-feed" key={s.id}>
-                  <div>
-                    <button
-                      className="feed-name"
-                      onClick={() => start(s)}
-                      title="Edit feed"
-                      disabled={!!busy}
-                    >
-                      {s.name.replace(/^(GitHub|arXiv) · /, "")}
-                    </button>
-                    <span
-                      className="feed-sync"
-                      title={
-                        s.lastSuccess
-                          ? new Date(s.lastSuccess).toLocaleString()
-                          : "Never synced"
-                      }
-                    >
-                      {s.error
-                        ? `Last success: ${s.lastSuccess ? ago(s.lastSuccess) : "never"}`
-                        : ago(s.lastSuccess)}
-                    </span>
-                  </div>
-                  <button
-                    role="switch"
-                    aria-label={`Collect ${s.name}`}
-                    aria-checked={s.enabled}
-                    className={`switch ${s.enabled ? "on" : ""}`}
-                    disabled={!!busy}
-                    onClick={() => void save({ ...s, enabled: !s.enabled })}
-                  >
-                    <span />
-                  </button>
-                  {s.error && (
-                    <p className="source-error">
-                      {s.enabled ? "Could not update: " : "Last check: "}
-                      {s.error}
-                    </p>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-          {(r.id === "neurips" || r.id === "openreview") && !errors.length ? (
-            <p className="resource-caveat">
-              May require OpenReview verification.
-            </p>
-          ) : null}
-          {error && (
-            <p className="error-message source-save-error" role="alert">
-              {error}
-            </p>
-          )}
-          {open && (
-            <form
-              className="resource-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void add();
-              }}
+        </div>
+        {smartError && (
+          <p className="error-message" role="alert" style={{ marginTop: "8px" }}>
+            {smartError}
+          </p>
+        )}
+        {opmlNotice && (
+          <p className="v3-hint" role="status" style={{ color: "var(--ok)" }}>
+            {opmlNotice}
+          </p>
+        )}
+        {error && (
+          <p className="error-message" role="alert" style={{ marginTop: "8px" }}>
+            {error.message}
+          </p>
+        )}
+      </form>
+
+      {/* Needs Attention Health Bar */}
+      {attentionCount > 0 && (
+        <div className="v3-status-line warn" role="status" aria-live="polite">
+          <span className="v3-tag warn">{attentionCount} need attention</span>
+          <span>
+            {needsAttention
+              .map((s) => {
+                if (
+                  s.error?.includes("CORS") ||
+                  s.error?.includes("Failed to fetch")
+                )
+                  return `${s.name} (CORS block in static browser — run npm run dev or npm run dev:server)`;
+                if (
+                  s.error?.includes("verification") ||
+                  s.error?.includes("challenge")
+                )
+                  return `${s.name} (Verification challenge — cached items retained)`;
+                if (s.error?.includes("token") || s.error?.includes("API"))
+                  return `${s.name} (Requires server REDDIT_ACCESS_TOKEN)`;
+                return `${s.name} (${s.error})`;
+              })
+              .join(" · ")}
+          </span>
+        </div>
+      )}
+
+      {/* Inline Source Add / Edit Drawer */}
+      {draft && (
+        <form
+          className="src-config-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void saveDraft();
+          }}
+        >
+          <div className="src-config-head">
+            <strong>
+              {draft.editing
+                ? `Edit ${draft.editing.name}`
+                : `Add ${draft.resource.name}`}
+            </strong>
+            <button
+              type="button"
+              className="v3-icon-btn"
+              aria-label="Cancel source configuration"
+              onClick={() => setDraft(null)}
             >
-              <div className="form-title">
-                <strong>
-                  {editing
-                    ? "Edit source"
-                    : r.id === "reddit"
-                      ? "Follow a subreddit"
-                      : r.id === "medium"
-                        ? "Follow on Medium"
-                        : r.id === "substack"
-                          ? "Follow on Substack"
-                          : `Add ${r.name}`}
-                </strong>
-                <button
-                  type="button"
-                  aria-label="Cancel feed edit"
-                  onClick={() => setOpen(false)}
-                  disabled={!!busy}
-                >
-                  <X size={14} />
-                </button>
-              </div>
-              {r.field && (
-                <label>
-                  {r.field === "repo"
-                    ? "Repository"
-                    : r.field === "venue"
-                      ? "Venue ID"
-                      : r.field === "actor"
-                        ? "Account handle"
-                        : r.field === "subreddit"
-                          ? "Subreddit name or URL"
-                          : r.field === "medium"
-                            ? "Author (@handle), publication, #tag, or URL"
-                            : r.field === "substack"
-                              ? "Publication subdomain, @handle, or URL"
-                              : r.field === "lobsters"
-                                ? "Feed ('hottest' or tag like ai, ml, plt, security)"
-                                : r.field === "url"
-                                  ? "Blog, Substack, or RSS/Atom URL"
-                                  : "Categories"}
-                  <input
-                    aria-label={`${r.name} configuration`}
-                    placeholder={r.placeholder}
-                    value={input}
-                    onChange={(e) => configure(e.target.value)}
-                    required
-                    autoFocus
-                    disabled={!!busy}
-                  />
-                </label>
-              )}
-              {r.id === "reddit" && !editing && (
-                <div
-                  className="subreddit-suggestions"
-                  aria-label="Suggested subreddits"
-                >
-                  <span>Try</span>
-                  {["MachineLearning", "LocalLLaMA", "QuantumComputing"].map(
-                    (community) => (
-                      <button
-                        type="button"
-                        key={community}
-                        disabled={!!busy}
-                        onClick={() => configure(community)}
-                      >
-                        r/{community}
-                      </button>
-                    ),
-                  )}
-                </div>
-              )}
-              {r.id === "medium" && !editing && (
-                <div
-                  className="subreddit-suggestions"
-                  aria-label="Suggested Medium feeds"
-                >
-                  <span>Try</span>
-                  {[
-                    "towards-data-science",
-                    "@karpathy",
-                    "#machine-learning",
-                    "#quantum-computing",
-                  ].map((target) => (
-                    <button
-                      type="button"
-                      key={target}
-                      disabled={!!busy}
-                      onClick={() => configure(target)}
-                    >
-                      {target}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {r.id === "substack" && !editing && (
-                <div
-                  className="subreddit-suggestions"
-                  aria-label="Suggested Substacks"
-                >
-                  <span>Try</span>
-                  {[
-                    "importai",
-                    "sebastianraschka",
-                    "interconnects",
-                    "simonw",
-                  ].map((pub) => (
-                    <button
-                      type="button"
-                      key={pub}
-                      disabled={!!busy}
-                      onClick={() => configure(pub)}
-                    >
-                      {pub}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {r.id === "lobsters" && !editing && (
-                <div
-                  className="subreddit-suggestions"
-                  aria-label="Suggested Lobste.rs feeds"
-                >
-                  <span>Try</span>
-                  {[
-                    "hottest",
-                    "ai",
-                    "ml",
-                    "plt",
-                    "distributed",
-                    "security",
-                  ].map((tag) => (
-                    <button
-                      type="button"
-                      key={tag}
-                      disabled={!!busy}
-                      onClick={() => configure(tag)}
-                    >
-                      {tag}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {r.id === "rss" && !editing && (
-                <div
-                  className="subreddit-suggestions"
-                  aria-label="Suggested blogs"
-                >
-                  <span>Try</span>
-                  {[
-                    "huggingface.co/blog",
-                    "lilianweng.github.io",
-                    "simonwillison.net",
-                    "openai.com/news",
-                  ].map((blog) => (
-                    <button
-                      type="button"
-                      key={blog}
-                      disabled={!!busy}
-                      onClick={() => configure(blog)}
-                    >
-                      {blog}
-                    </button>
-                  ))}
-                </div>
-              )}
+              <X size={14} />
+            </button>
+          </div>
+          <div className="src-config-fields">
+            {draft.resource.field && (
               <label>
-                Display name
+                <span>{fieldPromptLabel(draft.resource.field)}</span>
                 <input
-                  aria-label={`${r.name} feed name`}
-                  value={name}
-                  onChange={(e) => {
-                    setName(e.target.value);
-                    setCustomName(true);
-                  }}
+                  value={draft.input}
+                  placeholder={draft.resource.placeholder}
+                  onChange={(e) => updateDraftInput(e.target.value)}
                   required
-                  maxLength={100}
+                  autoFocus
                   disabled={!!busy}
                 />
               </label>
-              {r.id === "reddit" && (
-                <p className="source-form-note">
-                  Collects recent public posts from one community. Open a post
-                  to join its discussion on Reddit.
-                </p>
-              )}
-              {r.id === "medium" && (
-                <p className="source-form-note">
-                  Collects recent articles from a Medium author (@handle),
-                  publication, or #tag feed.
-                </p>
-              )}
-              {r.id === "substack" && (
-                <p className="source-form-note">
-                  Collects recent newsletter issues from any Substack author or
-                  publication subdomain.
-                </p>
-              )}
-              {r.id === "rss" && (
-                <p className="source-form-note">
-                  Paste any blog homepage, Substack, or direct RSS/Atom URL;
-                  Fieldnotes automatically resolves or discovers the feed.
-                </p>
-              )}
-              {formError && (
-                <p className="error-message" role="alert">
-                  {formError}
-                </p>
-              )}
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "12px",
-                  flexWrap: "wrap",
-                }}
-              >
-                <button
-                  className="button primary"
-                  disabled={!!busy}
-                  type="submit"
-                >
-                  <Check size={13} />
-                  {busy
-                    ? "Saving…"
-                    : editing
-                      ? "Save changes"
-                      : r.id === "reddit"
-                        ? "Follow subreddit"
-                        : r.id === "medium"
-                          ? "Follow on Medium"
-                          : r.id === "substack"
-                            ? "Follow Substack"
-                            : "Add source"}
-                </button>
-                {editing && remove && (
+            )}
+            <label>
+              <span>Label</span>
+              <input
+                value={draft.name}
+                maxLength={100}
+                onChange={(e) =>
+                  setDraft((prev) =>
+                    prev
+                      ? { ...prev, name: e.target.value, customName: true }
+                      : prev,
+                  )
+                }
+                required
+                disabled={!!busy}
+              />
+            </label>
+          </div>
+          {draft.formError && (
+            <p className="error-message" role="alert">
+              {draft.formError}
+            </p>
+          )}
+          <div className="src-config-actions">
+            <button
+              type="button"
+              className="v3-chip-btn"
+              onClick={() => setDraft(null)}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="v3-chip-btn primary"
+              disabled={!!busy}
+            >
+              {draft.editing ? "Save changes" : "Save feed"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Sub-tabs */}
+      <div className="v3-tabs-row" role="tablist" aria-label="Source sections">
+        <button
+          type="button"
+          className={`v3-tab-btn ${activeTab === "active" ? "active" : ""}`}
+          role="tab"
+          aria-selected={activeTab === "active"}
+          onClick={() => setActiveTab("active")}
+        >
+          Active Feeds{" "}
+          <span className="v3-tab-count">({activeFeeds.length})</span>
+        </button>
+        <button
+          type="button"
+          className={`v3-tab-btn ${activeTab === "catalog" ? "active" : ""}`}
+          role="tab"
+          aria-selected={activeTab === "catalog"}
+          onClick={() => setActiveTab("catalog")}
+        >
+          Catalog{" "}
+          <span className="v3-tab-count">({catalogResources.length})</span>
+        </button>
+        <button
+          type="button"
+          className={`v3-tab-btn ${activeTab === "discovery" ? "active" : ""}`}
+          role="tab"
+          aria-selected={activeTab === "discovery"}
+          onClick={() => setActiveTab("discovery")}
+        >
+          Discovery Directories{" "}
+          <span className="v3-tab-count">
+            ({discoveryDirectories.filter((d) => d.status === "feed").length}/
+            {discoveryDirectories.length})
+          </span>
+        </button>
+        <button
+          type="button"
+          className={`v3-tab-btn ${activeTab === "github" ? "active" : ""}`}
+          role="tab"
+          aria-selected={activeTab === "github"}
+          onClick={() => setActiveTab("github")}
+        >
+          GitHub Stars
+        </button>
+        <button
+          type="button"
+          className={`v3-tab-btn ${activeTab === "opml" ? "active" : ""}`}
+          role="tab"
+          aria-selected={activeTab === "opml"}
+          onClick={() => setActiveTab("opml")}
+        >
+          OPML
+        </button>
+      </div>
+
+      {/* Panel: Active Feeds */}
+      <section
+        className={`v3-panel ${activeTab !== "active" ? "hidden" : ""}`}
+        role="tabpanel"
+        aria-label="Active Feeds"
+      >
+        {activeFeeds.length === 0 ? (
+          <div className="v3-empty">
+            <p>No feeds configured yet.</p>
+            <p className="v3-empty-hint">
+              Use Smart Add above or browse the Catalog to add your first source.
+            </p>
+          </div>
+        ) : (
+          <div className="v3-table-wrap">
+            <table className="v3-table">
+              <thead>
+                <tr>
+                  <th scope="col" aria-label="Status" />
+                  <th scope="col">Name</th>
+                  <th scope="col">Target</th>
+                  <th scope="col">Last Sync</th>
+                  <th scope="col">Enabled</th>
+                  <th scope="col">
+                    <span className="sr-only">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {activeFeeds.map((s) => {
+                  const matchedResource =
+                    resources.find((r) => r.preset && group(r.preset) === group(s)) ||
+                    resources.find((r) => r.kind === s.kind);
+                  const badgeKey =
+                    s.resourceId === "neurips" ? "neurips" : s.kind;
+                  const target = sourceTargetSummary(s);
+                  const isMenuOpen = openMenuId === s.id;
+                  return (
+                    <tr
+                      key={s.id}
+                      style={s.enabled ? undefined : { opacity: 0.72 }}
+                    >
+                      <td>
+                        <span
+                          className={`v3-dot ${s.error ? "warn" : s.enabled ? "ok" : ""}`}
+                          aria-hidden="true"
+                        />
+                      </td>
+                      <td className="v3-feed-name">
+                        <span
+                          className={`v3-badge ${BADGE_CLASS[badgeKey] || "rss"}`}
+                        >
+                          {BADGE_LABEL[badgeKey] || "RSS"}
+                        </span>
+                        <span>{s.name}</span>
+                      </td>
+                      <td>
+                        {matchedResource?.name || s.kind}
+                        {target ? ` / ${target}` : ""}
+                      </td>
+                      <td>
+                        {s.lastSuccess ? ago(s.lastSuccess) : "Never"}
+                        {s.error && (
+                          <span className="v3-sync-error"> · error</span>
+                        )}
+                      </td>
+                      <td>
+                        <button
+                          role="switch"
+                          className={`v3-switch ${s.enabled ? "on" : ""}`}
+                          type="button"
+                          aria-label={
+                            s.enabled ? `Pause ${s.name}` : `Enable ${s.name}`
+                          }
+                          aria-checked={s.enabled}
+                          disabled={!!busy}
+                          onClick={() => void save({ ...s, enabled: !s.enabled })}
+                        >
+                          <span />
+                        </button>
+                      </td>
+                      <td>
+                        <div className="v3-dropdown-wrapper">
+                          <button
+                            className="v3-menu-btn"
+                            type="button"
+                            aria-label={`Actions for ${s.name}`}
+                            aria-expanded={isMenuOpen}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setOpenMenuId(isMenuOpen ? null : s.id);
+                            }}
+                          >
+                            <svg
+                              width="14"
+                              height="14"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                            >
+                              <circle cx="12" cy="12" r="1" />
+                              <circle cx="12" cy="5" r="1" />
+                              <circle cx="12" cy="19" r="1" />
+                            </svg>
+                          </button>
+                          {isMenuOpen && (
+                            <div
+                              className="v3-dropdown show"
+                              role="menu"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              {matchedResource && (
+                                <button
+                                  role="menuitem"
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenMenuId(null);
+                                    openConfigurator(matchedResource, s);
+                                  }}
+                                >
+                                  Edit
+                                </button>
+                              )}
+                              <button
+                                role="menuitem"
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  onRefresh();
+                                }}
+                              >
+                                Refresh all
+                              </button>
+                              {onRemove && (
+                                <>
+                                  <hr />
+                                  <button
+                                    role="menuitem"
+                                    type="button"
+                                    className="danger"
+                                    onClick={() => {
+                                      setOpenMenuId(null);
+                                      void remove(s.id);
+                                    }}
+                                  >
+                                    Remove
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* Panel: Catalog */}
+      <section
+        className={`v3-panel ${activeTab !== "catalog" ? "hidden" : ""}`}
+        role="tabpanel"
+        aria-label="Catalog"
+      >
+        <div className="v3-grid">
+          {catalogResources.map((r) => {
+            const badgeKey = r.id === "neurips" ? "neurips" : r.kind || "rss";
+            const ready = !r.unavailable && (!!r.preset || !!r.field);
+            return (
+              <article key={r.id} className="v3-grid-item" data-source={r.id}>
+                <div className="v3-grid-head">
+                  <h3 className="v3-grid-title">
+                    <span
+                      className={`v3-badge ${BADGE_CLASS[badgeKey] || "rss"}`}
+                    >
+                      {BADGE_LABEL[badgeKey] || "RSS"}
+                    </span>
+                    <span>{r.name}</span>
+                  </h3>
+                  <span className={`v3-grid-status ${ready ? "ready" : "unavail"}`}>
+                    {ready ? "Ready" : "Unavailable"}
+                  </span>
+                </div>
+                <p className="v3-grid-desc">{r.description}</p>
+                {r.caveat && <p className="v3-grid-caveat">{r.caveat}</p>}
+                {r.unavailable && (
+                  <p className="v3-grid-unavailable">{r.unavailable}</p>
+                )}
+                <div className="src-grid-actions">
                   <button
+                    className="v3-grid-add"
                     type="button"
-                    className="button"
-                    style={{ color: "#b91c1c" }}
-                    disabled={!!busy}
-                    onClick={async () => {
-                      const target = sources.find((s) => s.id === editing);
-                      if (target && (await remove(target))) {
-                        setOpen(false);
+                    disabled={!ready || !!busy}
+                    onClick={() => {
+                      if (r.field) {
+                        openConfigurator(r);
+                      } else if (r.preset) {
+                        void save({ ...r.preset, enabled: true });
                       }
                     }}
                   >
-                    <Trash2 size={13} /> Remove source
+                    {ready ? (r.field ? "Configure & add" : "Add feed") : "Unavailable"}
                   </button>
-                )}
-                <button
-                  type="button"
-                  className="text-link source-cancel"
-                  style={{ marginLeft: 0 }}
-                  disabled={!!busy}
-                  onClick={() => setOpen(false)}
+                  <a
+                    className="v3-chip-btn"
+                    href={r.docs}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={`${r.name} documentation`}
+                    title="Documentation"
+                  >
+                    Docs <ArrowUpRight size={12} />
+                  </a>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Panel: Discovery Directories */}
+      <section
+        className={`v3-panel ${activeTab !== "discovery" ? "hidden" : ""}`}
+        role="tabpanel"
+        aria-label="Discovery Directories"
+      >
+        <div className="v3-grid">
+          {discoveryDirectories.map((dir) => (
+            <article
+              key={dir.id}
+              className={`v3-grid-item ${dir.status !== "feed" ? "unavailable" : ""}`}
+              data-source={dir.id}
+            >
+              <div className="v3-grid-head">
+                <h3 className="v3-grid-title">{dir.name}</h3>
+                <span
+                  className={`v3-grid-status ${dir.status === "feed" ? "ready" : "unavail"}`}
                 >
-                  Cancel
-                </button>
+                  {dir.status === "feed"
+                    ? "Active"
+                    : dir.status === "api-key"
+                      ? "API key"
+                      : dir.status === "unverified"
+                        ? "Unverified"
+                        : "No feed"}
+                </span>
               </div>
-            </form>
+              <p className="v3-grid-desc">{dir.description}</p>
+              <p className="v3-grid-note">{dir.note}</p>
+              <div className="src-grid-actions">
+                <button
+                  className="v3-grid-add"
+                  type="button"
+                  disabled={dir.status !== "feed" || !!busy}
+                  onClick={() =>
+                    dir.feedUrl &&
+                    void save({
+                      id: dir.id,
+                      kind: "rss",
+                      resourceId: dir.id,
+                      name: dir.feedName || dir.name,
+                      config: { url: dir.feedUrl },
+                      enabled: true,
+                      lastAttempt: null,
+                      lastSuccess: null,
+                      error: null,
+                    })
+                  }
+                >
+                  {dir.status === "feed" ? "Add feed" : "Unavailable"}
+                </button>
+                <a
+                  className="v3-chip-btn"
+                  href={dir.website}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Site <ArrowUpRight size={12} />
+                </a>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      {/* Panel: GitHub Stars */}
+      <section
+        className={`v3-panel ${activeTab !== "github" ? "hidden" : ""}`}
+        role="tabpanel"
+        aria-label="GitHub Stars Explorer"
+      >
+        <OpenSource sources={sources} onSave={onSave} embedded />
+      </section>
+
+      {/* Panel: OPML */}
+      <section
+        className={`v3-panel ${activeTab !== "opml" ? "hidden" : ""}`}
+        role="tabpanel"
+        aria-label="OPML Import/Export"
+      >
+        <div className="v3-opml-section">
+          <h3>Export your feeds</h3>
+          <p className="v3-opml-desc">
+            Download an OPML file containing your configured RSS, Substack,
+            Medium, arXiv, and GitHub subscriptions.
+          </p>
+          <button
+            type="button"
+            className="v3-chip-btn primary"
+            onClick={handleExportOpml}
+            disabled={!sources.length || syncing}
+          >
+            <Download size={13} /> Export OPML ({sources.length} sources)
+          </button>
+
+          <hr style={{ margin: "24px 0", borderColor: "var(--border-subtle)" }} />
+
+          <h3>Import feeds from OPML</h3>
+          <p className="v3-opml-desc">
+            Upload an OPML file to add multiple public HTTPS RSS/Atom feeds at
+            once. Duplicate URLs are skipped.
+          </p>
+          <button
+            className="v3-chip-btn"
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={!!busy}
+          >
+            <Upload size={13} /> Choose OPML file
+          </button>
+          {opmlNotice && (
+            <p className="v3-opml-notice" role="status">
+              {opmlNotice}
+            </p>
           )}
-        </>
-      )}
-    </article>
+        </div>
+      </section>
+
+      <p className="footnote">
+        Sources update automatically when running. Paused feeds keep existing
+        items in your library.
+      </p>
+    </main>
   );
 }

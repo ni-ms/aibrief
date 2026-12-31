@@ -10,6 +10,7 @@ import {
   PROMPT_VERSION,
   summaryInput,
   summaryInterests,
+  summarizeBatchProgress,
   DepthSchema,
 } from "../../shared/summary.ts";
 import { LocalAI, MODELS, summarizeViaEndpoint } from "../local-ai";
@@ -44,6 +45,11 @@ export function useLocalAI(profile: Profile | undefined, story: Story | null) {
   );
   const [message, setMessage] = useState("");
   const [progress, setProgress] = useState(0);
+  const [batchProgress, setBatchProgress] = useState<{
+    completed: number;
+    total: number;
+    currentTitle: string;
+  } | null>(null);
   const [summaries, setSummaries] = useState<Record<string, Summary>>({});
   const [articles, setArticles] = useState<Record<string, string>>({});
   const [fetchingArticle, setFetchingArticle] = useState("");
@@ -151,6 +157,7 @@ export function useLocalAI(profile: Profile | undefined, story: Story | null) {
     articleRequest.current?.abort();
     articleRequest.current = null;
     setFetchingArticle("");
+    setBatchProgress(null);
     endpointRequest.current = null;
     loading.current = null;
     working.current = false;
@@ -304,11 +311,14 @@ export function useLocalAI(profile: Profile | undefined, story: Story | null) {
       let summaryModelId = endpointUrl.trim()
         ? activeModelId
         : engine.current?.modelId || model;
-      for (const [index, original] of stories
+      const batch = stories
         .filter((s) => fetchMissing || s.abstract || s.releaseText)
-        .slice(0, 10)
-        .entries()) {
+        .slice(0, 10);
+      for (const [index, original] of batch.entries()) {
         if (current !== generation.current) break;
+        setBatchProgress(
+          summarizeBatchProgress(index, batch.length, original.title),
+        );
         setMessage(`Reading ${index + 1}…`);
         let item = original;
         try {
@@ -334,7 +344,14 @@ export function useLocalAI(profile: Profile | undefined, story: Story | null) {
             `/summaries/${item.id}?model=${encodeURIComponent(summaryModelId)}&interestKey=${interestKey}&depth=${depth}`,
           );
           if (current !== generation.current) break;
-          if (!cached && !endpointUrl.trim() && !engine.current?.engine) {
+          // A legacy cached summary without Project & Next Steps is stale:
+          // regenerate so the new fields are produced and cached.
+          const cachedResult =
+            cached?.result &&
+            (cached.result.nextSteps || cached.result.projectIdea)
+              ? cached.result
+              : undefined;
+          if (!cachedResult && !endpointUrl.trim() && !engine.current?.engine) {
             const task = enable();
             current = generation.current;
             const loaded = await task;
@@ -347,7 +364,7 @@ export function useLocalAI(profile: Profile | undefined, story: Story | null) {
           setStatus("working");
           setMessage(`Summarizing ${index + 1}…`);
           const result =
-            cached?.result ||
+            cachedResult ||
             (endpointUrl.trim()
               ? await summarizeViaEndpoint(
                   item,
@@ -366,7 +383,7 @@ export function useLocalAI(profile: Profile | undefined, story: Story | null) {
                   depth,
                 ));
           if (current !== generation.current) break;
-          if (!cached)
+          if (!cachedResult)
             await api(`/summaries/${item.id}`, "PUT", {
               contentHash: item.contentHash,
               inputText: summaryInput(item, summaryInterests(profile)),
@@ -381,6 +398,9 @@ export function useLocalAI(profile: Profile | undefined, story: Story | null) {
             [key(item, summaryModelId)]: result,
           }));
           setErrors((prior) => ({ ...prior, [key(item, summaryModelId)]: "" }));
+          setBatchProgress(
+            summarizeBatchProgress(index + 1, batch.length, item.title),
+          );
         } catch (e) {
           if (current === generation.current) {
             failed = true;
@@ -400,6 +420,7 @@ export function useLocalAI(profile: Profile | undefined, story: Story | null) {
       if (current === generation.current) {
         working.current = false;
         endpointRequest.current = null;
+        setBatchProgress(null);
         setFetchingArticle("");
         if (!failed && (engine.current || endpointUrl.trim())) {
           setStatus("ready");
@@ -451,6 +472,7 @@ export function useLocalAI(profile: Profile | undefined, story: Story | null) {
     status,
     message,
     progress,
+    batchProgress,
     enable,
     cancel,
     summarize,

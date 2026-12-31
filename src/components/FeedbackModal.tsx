@@ -10,6 +10,7 @@ import type { FeedbackSubmission } from "../../shared/types.ts";
 import { preferences } from "../lib/preferences";
 import { feedbackFormUrl } from "../lib/project-config";
 import { FEEDBACK_HISTORY_LIMIT } from "../../shared/feedback.ts";
+import "./settings-v3.css";
 
 export function FeedbackModal({
   open,
@@ -80,7 +81,6 @@ export function FeedbackModal({
     const summaryText = `[${category.toUpperCase()}] ${message.trim()}${
       exampleUrl.trim() ? `\nURL: ${exampleUrl.trim()}` : ""
     }`;
-    // Start copying while this tab still has focus, without delaying the new tab.
     const copy = navigator.clipboard?.writeText(summaryText).then(
       () => true,
       () => false,
@@ -119,7 +119,7 @@ export function FeedbackModal({
 
   return (
     <div
-      className="command-overlay"
+      className="command-overlay v3-modal-overlay"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -128,7 +128,7 @@ export function FeedbackModal({
       aria-label="Suggest an Improvement"
     >
       <div
-        className="command-dialog"
+        className="command-dialog v3-modal"
         style={{ maxWidth: "540px", padding: "20px 22px" }}
       >
         <div
@@ -181,10 +181,11 @@ export function FeedbackModal({
                 setCategory(e.target.value as FeedbackSubmission["category"])
               }
               style={{ width: "100%", marginTop: "5px", fontSize: "13px" }}
+              className="is-select"
             >
               <option value="source">New Source / Blog Request</option>
-              <option value="ui">UI & Workflow Improvement</option>
-              <option value="ranking">Ranking & Semantic Search</option>
+              <option value="ui">UI &amp; Workflow Improvement</option>
+              <option value="ranking">Ranking &amp; Semantic Search</option>
               <option value="bug">Bug Report</option>
               <option value="other">Other Idea</option>
             </select>
@@ -201,6 +202,7 @@ export function FeedbackModal({
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               style={{ width: "100%", marginTop: "5px", fontSize: "13px" }}
+              className="is-textarea"
             />
           </label>
 
@@ -214,6 +216,7 @@ export function FeedbackModal({
               value={exampleUrl}
               onChange={(e) => setExampleUrl(e.target.value)}
               style={{ width: "100%", marginTop: "5px", fontSize: "13px" }}
+              className="is-input"
             />
           </label>
 
@@ -243,15 +246,15 @@ export function FeedbackModal({
           >
             <button
               type="button"
-              className="button primary"
+              className="v3-chip-btn primary"
               disabled={saving || !message.trim() || !feedbackFormUrl}
               onClick={() => void handleOpenGoogleForm()}
             >
-              <ExternalLink size={13} /> Copy & open Google Form
+              <ExternalLink size={13} /> Copy &amp; open Google Form
             </button>
             <button
               type="submit"
-              className="button"
+              className="v3-chip-btn"
               disabled={saving || !message.trim()}
             >
               <Check size={13} />{" "}
@@ -265,7 +268,7 @@ export function FeedbackModal({
             style={{
               marginTop: "16px",
               paddingTop: "12px",
-              borderTop: "1px solid var(--line)",
+              borderTop: "1px solid var(--border-subtle)",
               display: "flex",
               alignItems: "center",
               justifyContent: "space-between",
@@ -279,7 +282,7 @@ export function FeedbackModal({
             </span>
             <button
               type="button"
-              className="text-link"
+              className="v3-chip-btn"
               onClick={handleExportFeedbackJson}
             >
               <Download size={12} /> Export JSON

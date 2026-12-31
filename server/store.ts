@@ -333,6 +333,23 @@ export class Store {
         clusterStates.find((s) => typeof s.note === "string" && s.note.trim())
           ?.note ||
         "";
+      const parseChecks = (raw: unknown): boolean[] => {
+        try {
+          const parsed = JSON.parse(String(raw ?? "[]"));
+          return Array.isArray(parsed)
+            ? parsed.filter((v) => typeof v === "boolean")
+            : [];
+        } catch {
+          return [];
+        }
+      };
+      const ownChecks = parseChecks(state?.project_checks);
+      const projectChecks = ownChecks.length
+        ? ownChecks
+        : parseChecks(
+            clusterStates.find((s) => parseChecks(s.project_checks).length)
+              ?.project_checks,
+          );
       const version = best.metadata?.arxivVersion;
       const revisionObserved =
         version && version > 1 && best.metadata?.arxivId
@@ -375,6 +392,7 @@ export class Store {
         dismissed: isDismissed,
         feedback,
         note,
+        projectChecks,
         score: 0,
         reasons: [],
         followedTopicIds: storyTopicIds,
@@ -417,6 +435,7 @@ export class Store {
       dismissed: boolean;
       feedback: number;
       note: string;
+      projectChecks: boolean[];
     }>,
   ) {
     if (!this.db.prepare("SELECT id FROM story_groups WHERE id=?").get(groupId))
@@ -431,6 +450,7 @@ export class Store {
       dismissed: currentStory?.dismissed ?? !!prior?.dismissed,
       feedback: currentStory?.feedback ?? (prior?.feedback || 0),
       note: currentStory?.note ?? (prior?.note || ""),
+      projectChecks: currentStory?.projectChecks ?? [],
       ...patch,
     };
     const token =
@@ -448,8 +468,11 @@ export class Store {
     const targetGroupIds = [
       ...new Set([groupId, ...clusterItems.map((i) => i.groupId)]),
     ];
+    const projectChecks = Array.isArray(next.projectChecks)
+      ? next.projectChecks
+      : [];
     const upsertState = this.db.prepare(
-      "INSERT INTO personal_state(profile_id,group_id,read,saved,dismissed,feedback,read_token,note) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(profile_id,group_id) DO UPDATE SET read=excluded.read,saved=excluded.saved,dismissed=excluded.dismissed,feedback=excluded.feedback,read_token=excluded.read_token,note=excluded.note",
+      "INSERT INTO personal_state(profile_id,group_id,read,saved,dismissed,feedback,read_token,note,project_checks) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(profile_id,group_id) DO UPDATE SET read=excluded.read,saved=excluded.saved,dismissed=excluded.dismissed,feedback=excluded.feedback,read_token=excluded.read_token,note=excluded.note,project_checks=excluded.project_checks",
     );
     for (const targetId of targetGroupIds) {
       upsertState.run(
@@ -461,6 +484,7 @@ export class Store {
         next.feedback,
         targetId === groupId ? token : null,
         next.note,
+        JSON.stringify(projectChecks),
       );
     }
 

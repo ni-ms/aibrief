@@ -1,11 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowUpRight,
-  Bookmark,
   BookOpen,
   Check,
   Copy,
-  FileCode2,
   FileText,
   LoaderCircle,
   StickyNote,
@@ -22,7 +20,8 @@ import {
 } from "../../shared/summary.ts";
 import { generateBibtex } from "../../shared/export-briefing.ts";
 import { ResearchTrail } from "./ResearchTrail";
-import { date, scope } from "../lib/format";
+import { date } from "../lib/format";
+import "./story-reader.css";
 
 const sentences = new Intl.Segmenter("en", { granularity: "sentence" });
 function SummaryPoints({ text }: { text: string }) {
@@ -63,6 +62,51 @@ function formatReadableParagraphs(raw: string): string[] {
   return chunks;
 }
 
+function projectBriefText(summary: Summary): string {
+  const lines: string[] = [];
+  if (summary.nextSteps?.length) {
+    lines.push("Next Steps");
+    for (const step of summary.nextSteps) lines.push(`- ${step}`);
+  }
+  if (summary.projectIdea) {
+    const p = summary.projectIdea;
+    lines.push("", `Mini-Project: ${p.title}`, `${p.estimate} · ${p.stack}`, p.goal);
+    lines.push("Milestones");
+    p.milestones.forEach((m, i) => lines.push(`${i + 1}. ${m}`));
+  }
+  return lines.join("\n");
+}
+
+function StepList({
+  steps,
+  checks,
+  onToggle,
+}: {
+  steps: string[];
+  checks: boolean[];
+  onToggle: (index: number, checked: boolean) => void;
+}) {
+  return (
+    <ul className="v3-step-list">
+      {steps.map((step, index) => (
+        <li key={index} className="v3-step-item">
+          <label className={`v3-step-label${checks[index] ? " done" : ""}`}>
+            <input
+              type="checkbox"
+              checked={!!checks[index]}
+              aria-label={`Mark step ${index + 1} done`}
+              onChange={(e) => onToggle(index, e.target.checked)}
+            />
+            <span className="v3-step-text">{step}</span>
+          </label>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+type ReaderTab = "summary" | "source" | "trail" | "project" | "notes";
+
 export function StoryReader({
   story: s,
   summary,
@@ -76,6 +120,7 @@ export function StoryReader({
   onDepth,
   onAction,
   onSummary,
+  onRegenerate,
   onFetchArticle,
   onCancel,
   onBack,
@@ -92,15 +137,19 @@ export function StoryReader({
   onDepth: (depth: SummaryDepth) => void;
   onAction: (patch: Record<string, unknown>) => Promise<boolean>;
   onSummary: () => void;
+  onRegenerate?: () => void;
   onFetchArticle: () => void;
   onCancel: () => void;
   onBack: () => void;
 }) {
-  const [tab, setTab] = useState(preferSummary ? "summary" : "source");
+  const [tab, setTab] = useState<ReaderTab>(preferSummary ? "summary" : "source");
   const [draftDepth, setDraftDepth] = useState(depth);
   const [draftNote, setDraftNote] = useState("");
   const [noteSaved, setNoteSaved] = useState(false);
   const [bibtexCopied, setBibtexCopied] = useState(false);
+  const [briefCopied, setBriefCopied] = useState(false);
+  const [briefSaved, setBriefSaved] = useState(false);
+  const [checks, setChecks] = useState<boolean[]>([]);
   const savedNote = useRef(s?.note || "");
 
   useEffect(() => setDraftDepth(depth), [depth]);
@@ -109,6 +158,9 @@ export function StoryReader({
     setDraftNote(s?.note || "");
     setNoteSaved(false);
     setBibtexCopied(false);
+    setBriefCopied(false);
+    setBriefSaved(false);
+    setChecks(s?.projectChecks || []);
   }, [s?.groupId]);
   useEffect(() => {
     if (preferSummary) setTab("summary");
@@ -143,6 +195,20 @@ export function StoryReader({
   const arxivId =
     s.metadata?.arxivId ||
     s.canonicalUrl.match(/arxiv\.org\/abs\/([^/?#]+)/i)?.[1];
+  const repoLink = s.links.find((l) => /github\.com/i.test(l.url));
+  const hasProject = !!(summary?.nextSteps?.length || summary?.projectIdea);
+  const modelLabel =
+    modelStatus === "ready"
+      ? "Local AI · Ready"
+      : modelStatus === "working"
+        ? "Local AI · Working"
+        : modelStatus === "loading"
+          ? "Local AI · Loading"
+          : modelStatus === "error"
+            ? "Local AI · Error"
+            : "Local AI · Off";
+
+  const regenerate = () => (onRegenerate ? onRegenerate() : onSummary());
 
   async function handleCopyBibtex() {
     if (!s) return;
@@ -165,44 +231,220 @@ export function StoryReader({
     }
   }
 
+  function toggleStep(index: number, checked: boolean) {
+    const steps = summary?.nextSteps || [];
+    const next = steps.map((_, i) =>
+      i === index ? checked : !!checks[i],
+    );
+    setChecks(next);
+    void onAction({ projectChecks: next });
+  }
+
+  async function copyProjectBrief() {
+    if (!summary) return;
+    try {
+      await navigator.clipboard.writeText(projectBriefText(summary));
+      setBriefCopied(true);
+      setTimeout(() => setBriefCopied(false), 2500);
+    } catch {}
+  }
+
+  async function saveProjectToFieldnotes() {
+    if (!summary) return;
+    const brief = projectBriefText(summary);
+    const base = (draftNote || s?.note || "").trim();
+    const note = base ? `${base}\n\n${brief}` : brief;
+    const saved = await onAction({ note });
+    if (saved) {
+      setBriefSaved(true);
+      setTimeout(() => setBriefSaved(false), 2500);
+    }
+  }
+
+  function selectDepth(value: SummaryDepth) {
+    setDraftDepth(value);
+    if (value !== depth) onDepth(value);
+  }
+
   const paragraphs = text ? formatReadableParagraphs(text) : [];
+
+  const regenRow = (
+    <div className="v3-regen-row">
+      <span>AI Project &amp; Next Steps are not in this cached summary.</span>
+      <button
+        type="button"
+        className="v3-project-btn"
+        disabled={busy}
+        onClick={regenerate}
+      >
+        Regenerate to add AI Project &amp; Next Steps
+      </button>
+    </div>
+  );
+
+  const projectCard = summary ? (
+    <div className="v3-project-card flush">
+      <div className="v3-project-header">
+        <span className="v3-project-title">AI Next Steps &amp; Project</span>
+        <span className="v3-model-tag">{modelLabel}</span>
+      </div>
+      {summary.nextSteps?.length ? (
+        <>
+          <div className="v3-steps-header">Next Steps</div>
+          <StepList
+            steps={summary.nextSteps}
+            checks={checks}
+            onToggle={toggleStep}
+          />
+        </>
+      ) : null}
+      {summary.projectIdea && (
+        <div className="v3-project-section">
+          <div className="v3-project-name">Hands-on Mini-Project</div>
+          <p className="v3-project-desc">
+            <strong>{summary.projectIdea.title}</strong>
+          </p>
+          <p className="v3-project-desc">
+            {summary.projectIdea.estimate} · {summary.projectIdea.stack}
+          </p>
+          <p className="v3-project-desc">Goal: {summary.projectIdea.goal}</p>
+          <ol className="v3-milestones">
+            {summary.projectIdea.milestones.map((m, i) => (
+              <li key={i} className="v3-milestone">
+                <span className="v3-milestone-num">{i + 1}</span>
+                <span>{m}</span>
+              </li>
+            ))}
+          </ol>
+          <div className="v3-project-footer">
+            <button type="button" className="v3-project-btn" onClick={() => void copyProjectBrief()}>
+              {briefCopied ? <Check size={13} /> : <Copy size={13} />}
+              {briefCopied ? "Copied" : "Copy project brief"}
+            </button>
+            <button
+              type="button"
+              className="v3-project-btn primary"
+              onClick={() => void saveProjectToFieldnotes()}
+            >
+              {briefSaved ? "Saved to Fieldnotes" : "Save to Fieldnotes"}
+            </button>
+            <button
+              type="button"
+              className="v3-project-btn"
+              disabled={busy}
+              onClick={regenerate}
+            >
+              Regenerate
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  ) : null;
 
   return (
     <article className="reader">
-      <button className="reader-back" onClick={onBack}>
-        ← Back to list
+      <button type="button" className="reader-back" onClick={onBack}>
+        ← Back
       </button>
-      <div className="reader-meta">
-        <span className="publication-type">{type}</span>
-        <span>{date(s.publishedAt)}</span>
-        <span>{s.topics[0]}</span>
-        {s.kind === "research" && (
+      <div className="v3-reader-header">
+        <div className="v3-kicker">
+          {type.toUpperCase()}
+          {s.publishedAt ? ` · ${date(s.publishedAt)}` : ""}
+          {s.topics[0] ? ` · ${s.topics[0]}` : ""}
+        </div>
+        <div className="v3-reader-actions">
           <button
             type="button"
-            className="bibtex-btn"
-            title="Copy BibTeX citation"
-            onClick={() => void handleCopyBibtex()}
-            style={{
-              marginLeft: "4px",
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "4px",
-              fontSize: "10px",
-              color: "var(--quiet)",
-            }}
+            className={`v3-action-btn${s.saved ? " selected-action" : ""}`}
+            aria-pressed={s.saved}
+            onClick={() => onAction({ saved: !s.saved })}
           >
-            {bibtexCopied ? <Check size={12} /> : <Copy size={12} />}
-            <span>{bibtexCopied ? "BibTeX copied" : "BibTeX"}</span>
+            {s.saved ? "Saved" : "Save"}
           </button>
-        )}
-        <button
-          title={s.saved ? "Unsave" : "Save"}
-          aria-label={s.saved ? "Unsave story" : "Save story"}
-          className={s.saved ? "selected-action" : ""}
-          onClick={() => onAction({ saved: !s.saved })}
-        >
-          <Bookmark size={18} fill={s.saved ? "currentColor" : "none"} />
-        </button>
+          <button
+            type="button"
+            className={`v3-action-btn${s.read ? " selected-action" : ""}`}
+            aria-pressed={s.read}
+            onClick={() => onAction({ read: !s.read })}
+          >
+            <Check size={14} />
+            Read
+          </button>
+          <button
+            type="button"
+            className={`v3-action-btn${s.feedback === 1 ? " selected-action" : ""}`}
+            aria-label="Useful"
+            title="Useful"
+            aria-pressed={s.feedback === 1}
+            onClick={() => onAction({ feedback: s.feedback === 1 ? 0 : 1 })}
+          >
+            <ThumbsUp size={15} />
+          </button>
+          <button
+            type="button"
+            className={`v3-action-btn${s.feedback === -1 ? " selected-action" : ""}`}
+            aria-label="Not useful"
+            title="Not useful"
+            aria-pressed={s.feedback === -1}
+            onClick={() => onAction({ feedback: s.feedback === -1 ? 0 : -1 })}
+          >
+            <ThumbsDown size={15} />
+          </button>
+          <button
+            type="button"
+            className="v3-action-btn"
+            aria-label={s.dismissed ? "Restore story" : "Dismiss story"}
+            onClick={() => onAction({ dismissed: !s.dismissed })}
+          >
+            <X size={15} />
+            {s.dismissed ? "Restore" : "Dismiss"}
+          </button>
+          {s.kind === "research" && (
+            <>
+              <span className="v3-sep" aria-hidden="true" />
+              <button
+                type="button"
+                className="v3-action-btn"
+                title="Copy BibTeX citation"
+                onClick={() => void handleCopyBibtex()}
+              >
+                {bibtexCopied ? <Check size={13} /> : <Copy size={13} />}
+                {bibtexCopied ? "Copied" : "BibTeX"}
+              </button>
+            </>
+          )}
+          {arxivId && (
+            <>
+              <a
+                className="v3-action-btn"
+                href={`https://arxiv.org/pdf/${arxivId}.pdf`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                PDF <ArrowUpRight size={12} />
+              </a>
+              <a
+                className="v3-action-btn"
+                href={`https://ar5iv.labs.arxiv.org/html/${arxivId}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                ar5iv <ArrowUpRight size={12} />
+              </a>
+            </>
+          )}
+          {repoLink && (
+            <a
+              className="v3-action-btn"
+              href={repoLink.url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              GitHub <ArrowUpRight size={12} />
+            </a>
+          )}
+        </div>
       </div>
       <h2>{s.title}</h2>
       {s.metadata?.authors?.length ? (
@@ -218,28 +460,6 @@ export function StoryReader({
             <ArrowUpRight size={12} />
           </a>
         ))}
-        {arxivId && (
-          <>
-            {!s.links.some((link) => /arxiv\.org\/pdf\//i.test(link.url)) && (
-              <a
-                href={`https://arxiv.org/pdf/${arxivId}.pdf`}
-                target="_blank"
-                rel="noreferrer"
-                title="Open arXiv PDF"
-              >
-                PDF <ArrowUpRight size={12} />
-              </a>
-            )}
-            <a
-              href={`https://ar5iv.labs.arxiv.org/html/${arxivId}`}
-              target="_blank"
-              rel="noreferrer"
-              title="Open HTML version on ar5iv"
-            >
-              ar5iv HTML <FileCode2 size={12} />
-            </a>
-          </>
-        )}
         {s.kind !== "research" && (!text || text.length < 600) && (
           <button
             type="button"
@@ -261,66 +481,259 @@ export function StoryReader({
           {articleError}
         </p>
       )}
-      <div className="reader-tabs">
+      <div className="v3-tabs" role="tablist" aria-label="Reader">
         <button
-          className={tab === "source" ? "active" : ""}
-          onClick={() => setTab("source")}
-        >
-          Source {articleText ? "article" : scope(s)}
-        </button>
-        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "summary"}
           className={tab === "summary" ? "active" : ""}
           onClick={() => {
             setTab("summary");
             if (!summary && !busy) onSummary();
           }}
         >
-          Local summary{summary ? <span className="tiny-dot" /> : null}
+          Summary
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "source"}
+          className={tab === "source" ? "active" : ""}
+          onClick={() => setTab("source")}
+        >
+          Original
         </button>
         {s.kind === "research" && (
           <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "trail"}
             className={tab === "trail" ? "active" : ""}
             onClick={() => setTab("trail")}
           >
             Trail
           </button>
         )}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "project"}
+          className={tab === "project" ? "active" : ""}
+          onClick={() => setTab("project")}
+        >
+          Project &amp; Next Steps
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "notes"}
+          className={tab === "notes" ? "active" : ""}
+          onClick={() => setTab("notes")}
+        >
+          Notes
+        </button>
       </div>
+
       {tab === "trail" ? (
         <ResearchTrail key={s.groupId} groupId={s.groupId} />
       ) : tab === "source" ? (
         <div className="reader-body">
+          <div className="generated-label">
+            SOURCE {articleText ? "article" : summaryScope(summarySource)}
+          </div>
           {paragraphs.length ? (
             paragraphs.map((para, idx) => <p key={idx}>{para}</p>)
           ) : (
             <p>This source provides a title and link only.</p>
           )}
         </div>
-      ) : summary ? (
-        <div className="reader-body generated">
-          <div className="generated-label">
-            LOCAL AI · {DEPTH_SETTINGS[depth].label} ·{" "}
-            {summaryScope(summarySource)}
-            {text.length > SOURCE_LIMIT ? " · first 4,800 characters" : ""}
+      ) : tab === "project" ? (
+        summary ? (
+          hasProject ? (
+            projectCard
+          ) : (
+            <div className="v3-project-card flush">{regenRow}</div>
+          )
+        ) : (
+          <div className="v3-project-card flush">
+            <div className="v3-regen-row">
+              <span>
+                {busy
+                  ? "Local AI is working."
+                  : "Generate a summary to create AI Project & Next Steps."}
+              </span>
+              {canSummarize && !busy && (
+                <button type="button" className="v3-project-btn" onClick={onSummary}>
+                  Generate summary
+                </button>
+              )}
+            </div>
           </div>
-          <h3>
-            {depth === "detailed" ? "Contribution & methods" : "What changed"}
-          </h3>
-          <SummaryPoints text={summary.whatChanged} />
-          <h3>Why it may matter</h3>
-          <SummaryPoints text={summary.whyItMatters} />
-          <h3>
-            {depth === "detailed"
-              ? "Evidence, limitations & open questions"
-              : "Source evidence & limits"}
-          </h3>
-          <SummaryPoints text={summary.evidence} />
-          <p className="field-note">
-            Source claims, not independently verified.
-          </p>
+        )
+      ) : tab === "notes" ? (
+        <section className="personal-fieldnotes" aria-label="Personal fieldnotes">
+          <div className="fieldnotes-header">
+            <label htmlFor="story-fieldnote">
+              <StickyNote size={13} /> My Fieldnotes
+            </label>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              {noteSaved && (
+                <span className="field-note" style={{ margin: 0 }}>
+                  Saved
+                </span>
+              )}
+              {draftNote !== (s.note || "") && (
+                <button
+                  type="button"
+                  className="button"
+                  style={{ padding: "3px 8px", fontSize: "10px" }}
+                  onClick={saveNoteNow}
+                >
+                  Save note
+                </button>
+              )}
+            </div>
+          </div>
+          <textarea
+            id="story-fieldnote"
+            rows={3}
+            maxLength={10000}
+            placeholder="Notes, questions, follow-ups…"
+            value={draftNote}
+            onChange={(e) => setDraftNote(e.target.value)}
+            onBlur={saveNoteNow}
+          />
+        </section>
+      ) : summary ? (
+        <div>
+          <div className="v3-panel-head">
+            <div className="v3-depth-seg" role="group" aria-label="Summary depth">
+              {SUMMARY_DEPTHS.map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  className={draftDepth === d ? "active" : ""}
+                  aria-pressed={draftDepth === d}
+                  disabled={!canSummarize || busy}
+                  onClick={() => selectDepth(d)}
+                >
+                  {DEPTH_SETTINGS[d].label}
+                </button>
+              ))}
+            </div>
+            <div className="v3-summary-tools">
+              <span className="v3-tag">
+                {summaryScope(summarySource)}
+                {text.length > SOURCE_LIMIT ? " · first 4,800 chars" : ""}
+              </span>
+              <span className="v3-model-status">{modelLabel}</span>
+              <button
+                type="button"
+                className="button"
+                disabled={!canSummarize && !busy}
+                onClick={busy ? onCancel : regenerate}
+              >
+                {busy ? (
+                  <LoaderCircle size={14} className="spin" />
+                ) : (
+                  <FileText size={14} />
+                )}{" "}
+                {busy ? "Cancel" : error ? "Retry" : "Regenerate"}
+              </button>
+            </div>
+          </div>
+          <div className="reader-body generated">
+            <h3>
+              {depth === "detailed" ? "Contribution & methods" : "What changed"}
+            </h3>
+            <SummaryPoints text={summary.whatChanged} />
+            <h3>Why it may matter</h3>
+            <SummaryPoints text={summary.whyItMatters} />
+            <h3>
+              {depth === "detailed"
+                ? "Evidence, limitations & open questions"
+                : "Evidence & limits"}
+            </h3>
+            <SummaryPoints text={summary.evidence} />
+            <p className="field-note">
+              Source claims, not independently verified.
+            </p>
+          </div>
+          {hasProject ? (
+            <div className="v3-project-card">
+              <div className="v3-project-header">
+                <span className="v3-project-title">
+                  Next Steps &amp; Build-to-Learn Project
+                </span>
+                {summary.projectIdea && (
+                  <span className="v3-tag accent">
+                    {summary.projectIdea.estimate} · {summary.projectIdea.stack}
+                  </span>
+                )}
+              </div>
+              {summary.nextSteps?.length ? (
+                <>
+                  <div className="v3-steps-header">Next Steps</div>
+                  <StepList
+                    steps={summary.nextSteps}
+                    checks={checks}
+                    onToggle={toggleStep}
+                  />
+                </>
+              ) : null}
+              {summary.projectIdea && (
+                <p className="v3-mini-goal">
+                  <strong>{summary.projectIdea.title}</strong> —{" "}
+                  {summary.projectIdea.goal}
+                </p>
+              )}
+              <button
+                type="button"
+                className="v3-proj-link"
+                onClick={() => setTab("project")}
+              >
+                Open full project &amp; trail →
+              </button>
+            </div>
+          ) : (
+            <div className="v3-project-card">{regenRow}</div>
+          )}
         </div>
       ) : (
         <div className="summary-empty">
+          <div className="v3-panel-head">
+            <div className="v3-depth-seg" role="group" aria-label="Summary depth">
+              {SUMMARY_DEPTHS.map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  className={draftDepth === d ? "active" : ""}
+                  aria-pressed={draftDepth === d}
+                  disabled={!canSummarize || busy}
+                  onClick={() => selectDepth(d)}
+                >
+                  {DEPTH_SETTINGS[d].label}
+                </button>
+              ))}
+            </div>
+            <div className="v3-summary-tools">
+              <span className="v3-tag">
+                {summaryScope(summarySource)}
+                {text.length > SOURCE_LIMIT ? " · first 4,800 chars" : ""}
+              </span>
+              <span className="v3-model-status">{modelLabel}</span>
+              {canSummarize && (
+                <button className="button" onClick={busy ? onCancel : onSummary}>
+                  {busy ? (
+                    <LoaderCircle size={14} className="spin" />
+                  ) : (
+                    <FileText size={14} />
+                  )}{" "}
+                  {busy ? "Cancel" : error ? "Retry summary" : "Generate summary"}
+                </button>
+              )}
+            </div>
+          </div>
           <p>
             {fetchingArticle
               ? "Fetching readable article…"
@@ -332,20 +745,10 @@ export function StoryReader({
                     ? "Fetch the linked article and summarize it on demand."
                     : "Summarize this source with your model. Cached downloads and summaries are reused."}
           </p>
-          {canSummarize && (
-            <button className="button" onClick={busy ? onCancel : onSummary}>
-              {busy ? (
-                <LoaderCircle size={14} className="spin" />
-              ) : (
-                <FileText size={14} />
-              )}{" "}
-              {busy ? "Cancel" : error ? "Retry summary" : "Generate summary"}
-            </button>
-          )}
           {text && (
             <div className="reader-body source-fallback">
               <div className="generated-label">
-                SOURCE {articleText ? "article" : scope(s)}
+                SOURCE {articleText ? "article" : summaryScope(summarySource)}
               </div>
               {paragraphs.map((para, idx) => (
                 <p key={idx}>{para}</p>
@@ -359,170 +762,37 @@ export function StoryReader({
           {error}
         </p>
       )}
-      <div className="reader-actions">
-        <button
-          className={`button ${s.read ? "selected-action" : ""}`}
-          onClick={() => onAction({ read: !s.read })}
-        >
-          <Check size={14} />
-          {s.read ? "Mark unread" : "Mark read"}
-        </button>
-        <div className="reader-feedback">
-          <button
-            aria-label="More like this"
-            title="More like this"
-            className={s.feedback === 1 ? "selected-action" : ""}
-            onClick={() => onAction({ feedback: s.feedback === 1 ? 0 : 1 })}
-          >
-            <ThumbsUp size={16} />
-          </button>
-          <button
-            aria-label="Less like this"
-            title="Less like this"
-            className={s.feedback === -1 ? "selected-action" : ""}
-            onClick={() => onAction({ feedback: s.feedback === -1 ? 0 : -1 })}
-          >
-            <ThumbsDown size={16} />
-          </button>
-          <button
-            aria-label={s.dismissed ? "Restore story" : "Dismiss story"}
-            title={s.dismissed ? "Restore" : "Dismiss"}
-            onClick={() => onAction({ dismissed: !s.dismissed })}
-          >
-            {s.dismissed ? <span>Restore</span> : <X size={17} />}
-          </button>
-        </div>
-      </div>
-
-      {/* Personal Fieldnotes Editor */}
-      <section className="personal-fieldnotes" aria-label="Personal fieldnotes">
-        <div className="fieldnotes-header">
-          <label htmlFor="story-fieldnote">
-            <StickyNote size={13} /> My Fieldnotes
-          </label>
-          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            {noteSaved && (
-              <span className="field-note" style={{ margin: 0 }}>
-                Saved
-              </span>
-            )}
-            {draftNote !== (s.note || "") && (
-              <button
-                type="button"
-                className="button"
-                style={{ padding: "3px 8px", fontSize: "10px" }}
-                onClick={saveNoteNow}
-              >
-                Save note
-              </button>
-            )}
-          </div>
-        </div>
-        <textarea
-          id="story-fieldnote"
-          rows={3}
-          maxLength={10000}
-          placeholder="Jot down key takeaways, open questions, or follow-up ideas (included when exporting briefings)…"
-          value={draftNote}
-          onChange={(e) => setDraftNote(e.target.value)}
-          onBlur={saveNoteNow}
-        />
-      </section>
 
       <details className="match-details">
         <summary>Why this matched</summary>
         <div>
-          {s.reasons.map((reason) => (
-            <p key={reason}>{reason}</p>
-          ))}
           {s.ranking && (
-            <dl>
+            <div className="v3-matched">
               {[
-                ["Text (BM25F)", s.ranking.lexical],
+                ["BM25F", s.ranking.lexical],
                 ["Focus", s.ranking.focus],
-                ["Feedback (Rocchio)", s.ranking.feedback],
+                ["Rocchio", s.ranking.feedback],
                 ["Freshness", s.ranking.freshness],
                 ["Context", s.ranking.context],
               ].map(([label, value]) => (
-                <div key={label}>
-                  <dt>{label}</dt>
-                  <dd>{Number(value).toFixed(1)}</dd>
-                </div>
+                <span className="v3-matched-item" key={label as string}>
+                  <span>{label}</span>
+                  <span className="v3-matched-value">
+                    {Number(value).toFixed(1)}
+                  </span>
+                </span>
               ))}
-            </dl>
+            </div>
           )}
+          {s.reasons.map((reason) => (
+            <p key={reason}>{reason}</p>
+          ))}
           <p className="field-note">
             Collected {new Date(s.lastFetchedAt).toLocaleString()}. First seen{" "}
             {date(s.firstSeenAt)}.
           </p>
         </div>
       </details>
-      <section className="summary-depth" aria-label="Summary depth">
-        <label htmlFor="summary-depth">
-          Summary depth <strong>{DEPTH_SETTINGS[draftDepth].label}</strong>
-        </label>
-        <input
-          id="summary-depth"
-          type="range"
-          min="0"
-          max="2"
-          step="1"
-          value={SUMMARY_DEPTHS.indexOf(draftDepth)}
-          aria-valuetext={DEPTH_SETTINGS[draftDepth].label}
-          disabled={!canSummarize || busy}
-          onChange={(e) =>
-            setDraftDepth(SUMMARY_DEPTHS[Number(e.target.value)])
-          }
-          onPointerUp={(e) => {
-            const value = SUMMARY_DEPTHS[Number(e.currentTarget.value)];
-            if (value !== depth) {
-              onDepth(value);
-              setTab("summary");
-            }
-          }}
-          onKeyUp={(e) => {
-            if (
-              [
-                "ArrowLeft",
-                "ArrowRight",
-                "ArrowUp",
-                "ArrowDown",
-                "Home",
-                "End",
-                "PageUp",
-                "PageDown",
-              ].includes(e.key)
-            ) {
-              const value = SUMMARY_DEPTHS[Number(e.currentTarget.value)];
-              if (value !== depth) {
-                onDepth(value);
-                setTab("summary");
-              }
-            }
-          }}
-          onBlur={() => {
-            if (!busy && draftDepth !== depth) onDepth(draftDepth);
-          }}
-        />
-        <div className="depth-stops">
-          <span>Brief</span>
-          <span>Standard</span>
-          <span>Detailed</span>
-        </div>
-        <p className="field-note">{DEPTH_SETTINGS[draftDepth].coverage}.</p>
-        <p className="field-note">
-          {summaryScope(summarySource)}
-          {text.length > SOURCE_LIMIT ? " · first 4,800 characters" : ""}.{" "}
-          {draftDepth === "detailed"
-            ? "Only supplied details can be covered; missing methods and evidence will be identified."
-            : "Generation starts when you release the slider."}
-        </p>
-        {busy && (
-          <button className="text-link" onClick={onCancel}>
-            Cancel summary
-          </button>
-        )}
-      </section>
     </article>
   );
 }
