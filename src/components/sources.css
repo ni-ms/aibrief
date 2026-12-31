@@ -1,75 +1,17 @@
-/* Sources — v3 Design System */
+/* Sources — v3 subpage (scoped; App renders the shared topbar) */
 
 .sources-page {
   width: 100%;
-  max-width: 1180px;
+  max-width: 1280px;
   margin: 0 auto;
-  padding: 20px 20px 48px;
-  display: flex;
-  flex-direction: column;
-  gap: 0;
+  padding: 20px 18px 28px;
   color: var(--ink);
 }
-
-.v3-table-wrap {
-  width: 100%;
-  overflow-x: auto;
-}
-
-.src-config-form {
-  margin: 12px 0;
-  padding: 14px 16px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.src-config-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 13px;
-}
-
-.src-config-fields {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 10px;
-}
-
-.src-config-fields label {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 11.5px;
-  color: var(--quiet);
-}
-
-.src-config-fields input {
-  height: 34px;
-  padding: 0 10px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-app);
-  color: var(--ink);
-  font-size: 12.5px;
-}
-
-.src-config-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.src-grid-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: auto;
-}
+.sources-page-inner { display: flex; flex-direction: column; gap: 0; }
+.v3-subpage-head { margin-bottom: 14px; }
+.v3-subpage-kicker { margin: 0 0 4px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.v3-subpage-title { margin: 0; font-size: 28px; line-height: 1.15; letter-spacing: -0.03em; color: var(--ink); }
+.v3-subpage-lead { margin: 6px 0 0; font-size: 13px; color: var(--quiet); }
 
 .v3-chip-btn {
   display: inline-flex;
@@ -1043,4 +985,33 @@
     padding: 0 9px;
     font-size: 11.5px;
   }
+}
+/* Scoped additions for subpage layout / fixes */
+.src-toolbar { margin-top: 4px; }
+.src-notice { margin-top: 8px; font-size: 12px; color: var(--ok); }
+.src-attention-list { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.src-attention-item { min-width: 0; }
+.src-attention-hint { margin-left: auto; }
+.src-table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.src-table { min-width: 760px; }
+.src-row-paused { opacity: 0.78; }
+.src-name-text { min-width: 0; overflow-wrap: anywhere; }
+.src-paused-pill { margin-left: 8px; font-size: 10px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.src-config { min-width: 180px; }
+.src-config-type { color: var(--quiet); }
+.src-config-target { color: var(--muted); word-break: break-word; }
+.src-edit-form, .src-catalog-form { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--bg-app); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); }
+.src-edit-label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--muted); font-weight: 600; }
+.src-edit-input { height: 32px; padding: 0 10px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--bg-surface); color: var(--ink); font-size: 12px; }
+.src-edit-input:focus { outline: none; border-color: var(--accent); }
+.src-edit-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.src-catalog-toolbar { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+.src-search-label { font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.src-search-input { max-width: 360px; }
+.v3-grid-item .src-catalog-form { margin-top: 8px; }
+
+@media (max-width: 700px) {
+  .src-search-input { max-width: none; width: 100%; }
+  .src-table { min-width: 680px; }
+  .src-attention-hint { margin-left: 0; width: 100%; }
 }
