@@ -79,6 +79,7 @@ export interface Story extends Item {
   dismissed: boolean;
   feedback: number;
   note?: string;
+  projectChecks?: boolean[];
   score: number;
   semanticScore?: number;
   reasons: string[];
@@ -134,11 +135,20 @@ export interface Discovery {
   checks: Record<string, TopicCheck>;
 }
 export type SummaryDepth = "brief" | "standard" | "detailed";
+export interface ProjectIdea {
+  title: string;
+  estimate: string;
+  stack: string;
+  goal: string;
+  milestones: string[];
+}
 export interface Summary {
   whatChanged: string;
   whyItMatters: string;
   evidence: string;
   topics: string[];
+  nextSteps?: string[];
+  projectIdea?: ProjectIdea;
 }
 
 export interface Ranking {

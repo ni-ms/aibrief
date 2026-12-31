@@ -4,6 +4,7 @@ import type { Store } from "../db.ts";
 import type { Collector } from "../collector.ts";
 import {
   PROMPT_VERSION,
+  LEGACY_PROMPT_VERSION,
   SummarySchema,
   DepthSchema,
   summaryInput,
@@ -67,17 +68,23 @@ export function summariesRoutes(store: Store, _collector: Collector) {
       summaryItem(item),
       summaryInterests(store.profile()),
     );
-    const row = store.db
-      .prepare(
-        "SELECT result,created_at FROM summary_results WHERE input_text=? AND depth=? AND model_id=? AND prompt_version=? AND interest_key=?",
-      )
-      .get(
-        input,
-        depth,
-        String(req.query.model || ""),
-        PROMPT_VERSION,
-        String(req.query.interestKey || ""),
-      ) as { result: string; created_at: string } | undefined;
+    // Fall back to rows cached under the pre-Project prompt version so an
+    // older summary still renders (with a Regenerate prompt for new fields).
+    let row: { result: string; created_at: string } | undefined;
+    for (const version of [...new Set([PROMPT_VERSION, LEGACY_PROMPT_VERSION])]) {
+      row = store.db
+        .prepare(
+          "SELECT result,created_at FROM summary_results WHERE input_text=? AND depth=? AND model_id=? AND prompt_version=? AND interest_key=?",
+        )
+        .get(
+          input,
+          depth,
+          String(req.query.model || ""),
+          version,
+          String(req.query.interestKey || ""),
+        ) as { result: string; created_at: string } | undefined;
+      if (row) break;
+    }
     res.json(
       row
         ? { result: JSON.parse(row.result), createdAt: row.created_at, depth }

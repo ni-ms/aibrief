@@ -28,6 +28,15 @@ import "./onboarding.css";
 const icons = [Cpu, Orbit, Layers, Fingerprint, Sparkles, Dna];
 const steps = ["Your interests", "Fine-tune", "Your feed"];
 
+// Starter platforms for quick setup
+const STARTER_PLATFORMS = [
+  { id: "arxiv", label: "arXiv", description: "AI & ML papers (cs.AI, cs.LG, cs.CL)", enabled: true },
+  { id: "hf-papers", label: "Hugging Face Papers", description: "Daily curated ML papers with code links", enabled: true },
+  { id: "hn", label: "Hacker News", description: "Top, new, and Show HN stories", enabled: true },
+  { id: "github", label: "GitHub Releases", description: "Follow repos like mlc-ai/web-llm", enabled: true },
+  { id: "substack", label: "Substack", description: "Newsletters like Import AI, Interconnects", enabled: true },
+];
+
 export function Onboarding({
   profile,
   replaying,
@@ -36,7 +45,11 @@ export function Onboarding({
 }: {
   profile: Profile;
   replaying: boolean;
-  onComplete: (profile: Profile, record: OnboardingRecord) => Promise<void>;
+  onComplete: (
+    profile: Profile,
+    record: OnboardingRecord,
+    starterIds?: string[],
+  ) => Promise<void>;
   onSkip: () => Promise<void>;
 }) {
   const saved = readOnboarding(preferences.get("onboarding"));
@@ -57,9 +70,13 @@ export function Onboarding({
   );
   const [strict, setStrict] = useState(profile.strictFocus || false);
   const [focusEdited, setFocusEdited] = useState(replaying);
+  const [starterPlatforms, setStarterPlatforms] = useState(() =>
+    STARTER_PLATFORMS.map((p) => ({ ...p, enabled: !replaying && p.enabled })),
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
+
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
     window.scrollTo({ top: 0 });
@@ -73,6 +90,11 @@ export function Onboarding({
     if (!focusEdited) setFocus(suggestedFocus(next).join(", "));
     setError("");
   }
+
+  function togglePlatform(id: string) {
+    setStarterPlatforms(prev => prev.map(p => p.id === id ? { ...p, enabled: !p.enabled } : p));
+  }
+
   function next() {
     try {
       personalizedProfile(profile, {
@@ -88,6 +110,7 @@ export function Onboarding({
       setError((error as Error).message);
     }
   }
+
   async function finish() {
     setBusy(true);
     setError("");
@@ -99,17 +122,24 @@ export function Onboarding({
         exclude,
         strict,
       });
-      await onComplete(nextProfile, {
-        version: 1,
-        topicIds,
-        custom: custom.trim(),
-        prompt: nextProfile.prompt,
-      });
+      await onComplete(
+        nextProfile,
+        {
+          version: 1,
+          topicIds,
+          custom: custom.trim(),
+          prompt: nextProfile.prompt,
+        },
+        replaying
+          ? undefined
+          : starterPlatforms.filter((p) => p.enabled).map((p) => p.id),
+      );
     } catch (error) {
       setError((error as Error).message);
       setBusy(false);
     }
   }
+
   async function skip() {
     setBusy(true);
     setError("");
@@ -120,6 +150,7 @@ export function Onboarding({
       setBusy(false);
     }
   }
+
   const chosen = INTEREST_STARTERS.filter((pack) => topicIds.includes(pack.id));
 
   return (
@@ -179,19 +210,16 @@ export function Onboarding({
           <p className="onboarding-description">
             {
               [
-                "Pick a few interests, or tell us in your own words. We’ll use them to shape your feed.",
+                "Pick a few interests, or tell us in your own words. We'll use them to shape your feed.",
                 "Give your favorite ideas a little more weight and leave out the noise. You can change these anytime.",
-                "Here’s what your personalized feed will follow. Research feeds for recognized fields are connected automatically.",
+                "Here's what your personalized feed will follow. Research feeds for recognized fields are connected automatically.",
               ][step]
             }
           </p>
           <fieldset className="onboarding-fields" disabled={busy}>
             {step === 0 ? (
               <>
-                <div
-                  className="onboarding-topics"
-                  aria-label="Choose your interests"
-                >
+                <div className="onboarding-topics" aria-label="Choose your interests">
                   {INTEREST_STARTERS.map((pack, index) => {
                     const Icon = icons[index];
                     const selected = topicIds.includes(pack.id);
@@ -215,10 +243,34 @@ export function Onboarding({
                     );
                   })}
                 </div>
+
+                <div className="onboarding-platforms" style={{marginTop:"24px"}}>
+                  <label className="onboarding-platforms-label">Starter feeds <span>Optional</span></label>
+                  <p className="field-note" style={{marginBottom:"12px"}}>
+                    Enable these sources to start collecting immediately. You can adjust in Sources later.
+                  </p>
+                  <div className="onboarding-platforms-grid">
+                    {starterPlatforms.map((platform) => (
+                      <label key={platform.id} className={`onboarding-platform ${platform.enabled ? "enabled" : ""}`}>
+                        <input
+                          type="checkbox"
+                          checked={platform.enabled}
+                          onChange={() => togglePlatform(platform.id)}
+                          disabled={busy}
+                        />
+                        <span className="onboarding-platform-info">
+                          <strong>{platform.label}</strong>
+                          <small>{platform.description}</small>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
                 <label htmlFor="onboarding-custom">
                   {replaying && !restoreAnswers
                     ? "Your current interests"
-                    : "Anything else you’re following?"}
+                    : "Anything else you're following?"}
                 </label>
                 <textarea
                   id="onboarding-custom"
@@ -253,7 +305,7 @@ export function Onboarding({
                 <p className="field-note">
                   Up to 6 phrases, separated by commas.{" "}
                   {topicIds.length
-                    ? "We’ve suggested a few from your topics."
+                    ? "We've suggested a few from your topics."
                     : "Leave blank for a broad mix of your interests."}
                 </p>
                 <label htmlFor="onboarding-exclude">
@@ -321,6 +373,16 @@ export function Onboarding({
                     </dd>
                   </div>
                 </dl>
+                {starterPlatforms.some(p => p.enabled) && (
+                  <div className="onboarding-platforms-preview" style={{marginTop:"16px",paddingTop:"16px",borderTop:"1px solid var(--border-subtle)"}}>
+                    <strong style={{display:"block",marginBottom:"8px",color:"var(--quiet)",fontSize:"12px",fontWeight:"600"}}>Starter feeds enabled:</strong>
+                    <div className="onboarding-chosen">
+                      {starterPlatforms.filter(p => p.enabled).map((platform) => (
+                        <span key={platform.id}>{platform.label}</span>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <p className="field-note">
                   Redo this anytime in Settings → Personalize your feed.
                 </p>
@@ -365,8 +427,8 @@ export function Onboarding({
               {busy
                 ? "Saving your feed…"
                 : step === 2
-                  ? "Build my feed"
-                  : "Continue"}
+                ? "Build my feed"
+                : "Continue"}
               {!busy && step < 2 && <ArrowRight size={14} />}
             </button>
           </footer>

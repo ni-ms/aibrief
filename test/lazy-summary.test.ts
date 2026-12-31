@@ -23,6 +23,21 @@ const result = {
   evidence: "The article reports limitations.",
   topics: ["Inference"],
 };
+const resultWithProject = {
+  ...result,
+  nextSteps: [
+    "Trace the measured limitation to the reported benchmark",
+    "Inspect the inference script named in the article",
+    "Re-run the smallest reported configuration",
+  ],
+  projectIdea: {
+    title: "Inference Cost Mini-Benchmark",
+    estimate: "~90 min",
+    stack: "Python",
+    goal: "Measure the inference claim on one small workload.",
+    milestones: ["Pick the smallest workload", "Record baseline latency"],
+  },
+};
 function fixture() {
   const store = new Store(":memory:");
   const source = store.sources().find((s) => s.kind === "hn")!;
@@ -243,6 +258,60 @@ test("unreadable, blocked and canceled fetches do not cache text and can be retr
         new Response(article, { headers: { "Content-Type": "text/plain" } }),
     );
     assert.equal(retried.articleText, article.trim());
+  } finally {
+    store.close();
+  }
+});
+
+test("a generated summary carries Project & Next Steps through the cache API", async () => {
+  const { store, story, request } = fixture();
+  try {
+    const source = await loadSummarySource(
+      story,
+      request,
+      true,
+      undefined,
+      async () =>
+        new Response(article, { headers: { "Content-Type": "text/plain" } }),
+    );
+    const ai = new LocalAI();
+    let system = "";
+    ai.engine = {
+      chat: {
+        completions: {
+          create: async (options: any) => {
+            system = options.messages[0].content;
+            return {
+              choices: [
+                { message: { content: JSON.stringify(resultWithProject) } },
+              ],
+            };
+          },
+        },
+      },
+    } as NonNullable<LocalAI["engine"]>;
+    assert.deepEqual(
+      await ai.summarize(source, "inference", "brief"),
+      resultWithProject,
+    );
+    assert.ok(system.includes("nextSteps"));
+    assert.ok(system.includes("projectIdea"));
+    await request(`/summaries/${story.id}`, "PUT", {
+      contentHash: story.contentHash,
+      inputText: summaryInput(source, summaryInterests(store.profile())),
+      model: "test",
+      interestKey: "test",
+      depth: "brief",
+      result: resultWithProject,
+    });
+    assert.deepEqual(
+      (
+        await request<{ result: unknown }>(
+          `/summaries/${story.id}?model=test&interestKey=test&depth=brief`,
+        )
+      ).result,
+      resultWithProject,
+    );
   } finally {
     store.close();
   }

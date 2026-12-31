@@ -293,6 +293,22 @@
     flex-wrap: wrap;
   }
 }
+/* v3 mobile shell: feed column and toolbar never force horizontal overflow. */
+@media (max-width: 900px) {
+  .workspace-layout,
+  .workspace-center-feed,
+  .feed-toolbar,
+  .feed-toolbar-top,
+  .v3-stream-bar {
+    min-width: 0;
+  }
+  .feed-search-wrapper {
+    min-width: 0;
+  }
+  .stream-bar-actions {
+    flex-wrap: wrap;
+  }
+}
 @media (min-width: 601px) and (max-width: 760px) {
   .app-header {
     height: auto;

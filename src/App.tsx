@@ -3,16 +3,13 @@ import { browserStorage } from "./lib/api";
 import { initialTheme } from "./lib/appearance";
 import { readOnboarding, type OnboardingRecord } from "../shared/onboarding.ts";
 import type { Profile } from "../shared/types.ts";
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   BookOpen,
   Bookmark,
-  Command,
+  ChevronDown,
   Cpu,
-  Download,
-  ExternalLink,
-  FileText,
   Layers,
   MessageSquarePlus,
   Moon,
@@ -29,7 +26,18 @@ import {
   X,
 } from "lucide-react";
 import type { Story } from "../shared/types.ts";
-import { paginate, rankedPapers, pageSize } from "../shared/pagination.ts";
+import { paginate, pageSize } from "../shared/pagination.ts";
+import {
+  applyContentFilter,
+  contentFilterFor,
+  destinationFromLegacy,
+  destinationTitle,
+  storiesForDestination,
+  supportsContentFilter,
+  withContentFilter,
+  type ContentFilter,
+  type FeedDestination,
+} from "./lib/destination";
 import { SearchAndFollow } from "./components/SearchAndFollow";
 import { FollowedTopics } from "./components/FollowedTopics";
 import { Pagination } from "./components/Pagination";
@@ -108,7 +116,7 @@ export default function App() {
     document.documentElement.setAttribute("data-theme", theme);
     document
       .querySelector('meta[name="theme-color"]')
-      ?.setAttribute("content", theme === "dark" ? "#16181d" : "#f6f5f0");
+      ?.setAttribute("content", theme === "dark" ? "#12141a" : "#f6f5f0");
     if (preferences.get("theme") !== theme) {
       preferences.set("theme", theme);
     }
@@ -127,8 +135,12 @@ export default function App() {
 
   const [page, setPage] = useState("read");
   const [resourcesCategory, setResourcesCategory] = useState("All");
-  const [mode, setMode] = useState("all");
-  const [filter, setFilter] = useState("all");
+  const [destination, setDestination] = useState<FeedDestination>({
+    kind: "latest",
+    contentFilter: "all",
+  });
+  const [exportOpen, setExportOpen] = useState(false);
+  const exportRef = useRef<HTMLSpanElement>(null);
   const [query, setQuery] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   useEffect(() => {
@@ -153,8 +165,16 @@ export default function App() {
     preferences.set("search-mode-type", next);
   }
 
-  const [topicId, setTopicId] = useState<string | null>(null);
-  const activeTopic = feed.data?.followedTopics.find((t) => t.id === topicId);
+  const activeTopic =
+    destination.kind === "topic"
+      ? feed.data?.followedTopics.find((t) => t.id === destination.topicId)
+      : undefined;
+  const activeSource =
+    destination.kind === "source"
+      ? feed.data?.sources.find((s) => s.id === destination.sourceId)
+      : undefined;
+  const contentFilter = contentFilterFor(destination);
+  const showContentPills = supportsContentFilter(destination);
   const [pageNumber, setPageNumber] = useState(1);
   const [perPage, setPerPage] = useState(() =>
     pageSize(preferences.get("page-size")),
@@ -198,52 +218,27 @@ export default function App() {
   const savedCount = all.filter((s) => s.saved && !s.dismissed).length;
   const dismissedCount = all.filter((s) => s.dismissed).length;
 
-  const candidates = useMemo(() => {
-    if (!activeTopic && mode === "focus") return briefing;
-    if (!activeTopic && mode === "papers" && paperOrder)
-      return paperOrder
-        .map((id) => storiesByGroup.get(id))
-        .filter((s): s is Story => !!s && !s.dismissed);
-    const items = activeTopic
-      ? all.filter(
-          (s) => !s.dismissed && s.followedTopicIds?.includes(activeTopic.id),
-        )
-      : mode === "papers"
-        ? rankedPapers(all)
-        : mode === "saved"
-          ? all.filter((s) => s.saved && !s.dismissed)
-          : mode === "dismissed"
-            ? all.filter((s) => s.dismissed)
-            : all.filter((s) => !s.dismissed);
-    return items.sort(
-      (a, b) =>
-        (sortBy === "relevance" ? b.score - a.score : 0) ||
-        (b.publishedAt || b.firstSeenAt).localeCompare(
-          a.publishedAt || a.firstSeenAt,
-        ) ||
-        a.groupId - b.groupId,
-    );
-  }, [
-    all,
-    storiesByGroup,
-    activeTopic?.id,
-    mode,
-    paperOrder,
-    briefing,
-    sortBy,
-  ]);
+  const candidates = useMemo(
+    () =>
+      storiesForDestination(all, destination, {
+        briefing,
+        sources: feed.data?.sources,
+        paperOrder,
+        storiesByGroup,
+        sortBy,
+      }),
+    [all, destination, feed.data?.sources, paperOrder, storiesByGroup, briefing, sortBy],
+  );
 
   const filtered = useMemo(() => {
-    const byContentKind = candidates.filter(
-      (s) => filter === "all" || s.kind === filter,
-    );
+    const byContentKind = applyContentFilter(candidates, destination);
     if (searchMode === "discover" || !searchQuery.trim()) {
       return byContentKind;
     }
     return hybridSearchStories(byContentKind, searchQuery, searchType).map(
       (m) => m.story,
     );
-  }, [candidates, filter, searchMode, searchQuery, searchType]);
+  }, [candidates, destination, searchMode, searchQuery, searchType]);
 
   const pagination = paginate(filtered, pageNumber, perPage);
   const shown = pagination.items;
@@ -274,40 +269,68 @@ export default function App() {
   const enabledSources = feed.data?.sources.filter((s) => s.enabled) || [];
   const syncingSourceIds = new Set(feed.data?.syncingSourceIds || []);
 
-  const viewName = activeTopic
-    ? activeTopic.name
-    : mode === "papers"
-      ? "Papers"
-      : mode === "focus"
-        ? "For you"
-        : mode === "saved"
-          ? "Saved"
-          : mode === "dismissed"
-            ? "Dismissed"
-            : filter === "research"
-              ? "Papers"
-              : filter === "tools"
-                ? "Tools & Releases"
-                : filter === "news"
-                  ? "Articles & Discussions"
-                  : "Latest";
+  const viewName = destinationTitle(destination, {
+    topicName: activeTopic?.name,
+    sourceName: activeSource?.name,
+  });
 
-  function openTopic(id: string) {
-    chooseMode("all");
-    setTopicId(id);
-  }
-
-  function chooseMode(value: string, contentFilter = "all") {
-    setMode(value);
-    setSortBy(value === "papers" ? "relevance" : "newest");
-    setTopicId(null);
+  function goTo(next: FeedDestination) {
+    setDestination(next);
+    setSortBy(next.kind === "papers" ? "relevance" : "newest");
     setSearchMode("library");
-    setFilter(contentFilter);
     setQuery("");
     setPageNumber(1);
     setPaperOrder(null);
     setSelection(null);
+    setExportOpen(false);
   }
+
+  /** Legacy `(view, filter)` entry point (CommandPalette, onboarding). */
+  function chooseMode(value: string, legacyFilter = "all") {
+    goTo(destinationFromLegacy(value, legacyFilter));
+  }
+
+  function openTopic(id: string) {
+    goTo({ kind: "topic", topicId: id, contentFilter: "all" });
+  }
+
+  function openSource(sourceId: string) {
+    if (destination.kind === "source" && destination.sourceId === sourceId) {
+      goTo({ kind: "latest", contentFilter: "all" });
+      return;
+    }
+    goTo({ kind: "source", sourceId, contentFilter: "all" });
+  }
+
+  function changeContentFilter(next: ContentFilter) {
+    setDestination((prev) => withContentFilter(prev, next));
+    setPageNumber(1);
+    setPaperOrder(null);
+    setSelection(null);
+  }
+
+  function exportTarget(): Story[] {
+    return destination.kind === "briefing"
+      ? briefing
+      : filtered.slice(0, 30);
+  }
+
+  // Close the Export menu on outside click / Escape.
+  useEffect(() => {
+    if (!exportOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!exportRef.current?.contains(event.target as Node)) setExportOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setExportOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [exportOpen]);
 
   function exportStoriesAsHtml(targetStories: Story[], title: string) {
     const html = generateBriefingHtml(targetStories, { title });
@@ -394,8 +417,30 @@ export default function App() {
     setCommandPaletteOpen(false);
   }
 
-  async function finishOnboarding(profile: Profile, record: OnboardingRecord) {
+  async function finishOnboarding(
+    profile: Profile,
+    record: OnboardingRecord,
+    starterIds?: string[],
+  ) {
     await feed.saveProfile(profile);
+    if (!replayingOnboarding && starterIds && feed.data) {
+      const STARTER_IDS = ["arxiv", "hf-papers", "hn", "github", "substack"];
+      const chosenSet = new Set(starterIds);
+      for (const id of STARTER_IDS) {
+        const resource = feed.resources.find((r) => r.id === id);
+        if (!resource?.preset) continue;
+        const want = chosenSet.has(id);
+        const existing = feed.data.sources.find(
+          (s) =>
+            s.id === resource.preset!.id || s.kind === resource.preset!.kind,
+        );
+        if (want && !existing) {
+          await feed.saveSource({ ...resource.preset, enabled: true });
+        } else if (existing && existing.enabled !== want) {
+          await feed.saveSource({ ...existing, enabled: want });
+        }
+      }
+    }
     await preferences.save("onboarding", JSON.stringify(record));
     feed.resetSince();
     chooseMode("focus");
@@ -452,7 +497,7 @@ export default function App() {
 
   return (
     <div className={`app ${page === "read" ? "app-desk" : ""}`}>
-      <header className="app-header">
+      <header className="app-header v3-topbar">
         <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
           {page === "read" && (
             <button
@@ -470,7 +515,7 @@ export default function App() {
             </button>
           )}
           <a
-            className="wordmark"
+            className="wordmark v3-brand"
             href="#"
             onClick={(e) => {
               e.preventDefault();
@@ -483,9 +528,9 @@ export default function App() {
           </a>
         </div>
 
-        <nav aria-label="Main navigation">
+        <nav className="v3-nav" aria-label="Main navigation">
           {[
-            ["read", "Feed"],
+            ["read", "Desk"],
             ["resources", "Sources"],
             ["interests", "Interests"],
             ["settings", "Settings"],
@@ -515,7 +560,7 @@ export default function App() {
         </nav>
 
         <button
-          className="command-palette-trigger"
+          className="command-palette-trigger v3-chip-btn"
           title="Open Command Palette (⌘K)"
           aria-label="Open command palette"
           aria-keyshortcuts="Meta+k Control+k"
@@ -524,9 +569,9 @@ export default function App() {
           <kbd>⌘K</kbd>
         </button>
 
-        <div className="model-header-controls">
+        <div className="model-header-controls v3-topbar-right">
           <button
-            className={`model-indicator ${ai.status === "ready" ? "ready" : ""}`}
+            className={`model-indicator v3-tag ${ai.status === "ready" ? "ready ok" : ""}`}
             title={
               ai.status === "loading"
                 ? ai.message
@@ -703,11 +748,11 @@ export default function App() {
         ) : (
           /* 3-Pane Workspace UI */
           <div
-            className={`workspace-layout ${selection !== null ? "has-selection" : ""}`}
+            className={`workspace-layout ${selection !== null ? "has-selection" : ""} ${searchMode === "discover" ? "is-discover" : ""}`}
           >
             {/* Left Sidebar (250px) */}
             <aside
-              className={`workspace-sidebar ${sidebarCollapsed ? "collapsed" : ""}`}
+              className={`workspace-sidebar v3-rail ${sidebarCollapsed ? "collapsed" : ""}`}
               aria-label="Workspace Sidebar"
             >
               <div className="sidebar-main">
@@ -716,8 +761,8 @@ export default function App() {
                   <div className="sidebar-section-title">Views</div>
                   <div className="sidebar-nav-list">
                     <button
-                      className={`sidebar-nav-item ${mode === "focus" && !activeTopic && searchMode === "library" ? "active" : ""}`}
-                      onClick={() => chooseMode("focus")}
+                      className={`sidebar-nav-item v3-rail-item ${destination.kind === "briefing" && searchMode === "library" ? "active" : ""}`}
+                      onClick={() => goTo({ kind: "briefing" })}
                     >
                       <span className="sidebar-item-left">
                         <Sparkles size={15} />
@@ -731,8 +776,8 @@ export default function App() {
                     </button>
 
                     <button
-                      className={`sidebar-nav-item ${mode === "all" && filter === "all" && !activeTopic && searchMode === "library" ? "active" : ""}`}
-                      onClick={() => chooseMode("all", "all")}
+                      className={`sidebar-nav-item v3-rail-item ${destination.kind === "latest" && destination.contentFilter === "all" && searchMode === "library" ? "active" : ""}`}
+                      onClick={() => goTo({ kind: "latest", contentFilter: "all" })}
                     >
                       <span className="sidebar-item-left">
                         <BookOpen size={15} />
@@ -742,8 +787,8 @@ export default function App() {
                     </button>
 
                     <button
-                      className={`sidebar-nav-item ${(mode === "papers" || (mode === "all" && filter === "research")) && !activeTopic ? "active" : ""}`}
-                      onClick={() => chooseMode("papers", "research")}
+                      className={`sidebar-nav-item v3-rail-item ${destination.kind === "papers" ? "active" : ""}`}
+                      onClick={() => goTo({ kind: "papers" })}
                     >
                       <span className="sidebar-item-left">
                         <Layers size={15} />
@@ -757,12 +802,12 @@ export default function App() {
                     </button>
 
                     <button
-                      className={`sidebar-nav-item ${mode === "all" && filter === "tools" && !activeTopic ? "active" : ""}`}
-                      onClick={() => chooseMode("all", "tools")}
+                      className={`sidebar-nav-item v3-rail-item ${destination.kind === "tools" ? "active" : ""}`}
+                      onClick={() => goTo({ kind: "tools" })}
                     >
                       <span className="sidebar-item-left">
                         <Radio size={15} />
-                        <span>Tools & Releases</span>
+                        <span>Tools</span>
                       </span>
                       {unreadToolsCount > 0 && (
                         <span className="sidebar-badge">
@@ -772,12 +817,12 @@ export default function App() {
                     </button>
 
                     <button
-                      className={`sidebar-nav-item ${mode === "all" && filter === "news" && !activeTopic ? "active" : ""}`}
-                      onClick={() => chooseMode("all", "news")}
+                      className={`sidebar-nav-item v3-rail-item ${destination.kind === "articles" ? "active" : ""}`}
+                      onClick={() => goTo({ kind: "articles" })}
                     >
                       <span className="sidebar-item-left">
                         <BookOpen size={15} />
-                        <span>Articles & Discussions</span>
+                        <span>Articles</span>
                       </span>
                       {unreadNewsCount > 0 && (
                         <span className="sidebar-badge">{unreadNewsCount}</span>
@@ -785,8 +830,8 @@ export default function App() {
                     </button>
 
                     <button
-                      className={`sidebar-nav-item ${mode === "saved" && !activeTopic ? "active" : ""}`}
-                      onClick={() => chooseMode("saved")}
+                      className={`sidebar-nav-item v3-rail-item ${destination.kind === "saved" ? "active" : ""}`}
+                      onClick={() => goTo({ kind: "saved", contentFilter: "all" })}
                     >
                       <span className="sidebar-item-left">
                         <Bookmark size={15} />
@@ -798,8 +843,8 @@ export default function App() {
                     </button>
 
                     <button
-                      className={`sidebar-nav-item ${mode === "dismissed" && !activeTopic ? "active" : ""}`}
-                      onClick={() => chooseMode("dismissed")}
+                      className={`sidebar-nav-item v3-rail-item ${destination.kind === "dismissed" ? "active" : ""}`}
+                      onClick={() => goTo({ kind: "dismissed" })}
                     >
                       <span className="sidebar-item-left">
                         <X size={15} />
@@ -815,7 +860,7 @@ export default function App() {
                 {/* Followed Topics Section */}
                 <div className="sidebar-section">
                   <div className="sidebar-section-title">
-                    <span>Followed Topics</span>
+                    <span>Topics</span>
                     <button
                       title="Find and follow a new topic"
                       onClick={() => setSearchMode("discover")}
@@ -835,7 +880,7 @@ export default function App() {
                     {feed.data?.followedTopics.map((topic) => (
                       <button
                         key={topic.id}
-                        className={`sidebar-topic-row ${topicId === topic.id ? "active" : ""}`}
+                        className={`sidebar-topic-row ${destination.kind === "topic" && destination.topicId === topic.id ? "active" : ""}`}
                         onClick={() => openTopic(topic.id)}
                       >
                         <span className="sidebar-item-left">
@@ -852,7 +897,7 @@ export default function App() {
                 {/* Connected Sources Section */}
                 <div className="sidebar-section">
                   <div className="sidebar-section-title">
-                    <span>Connected Sources</span>
+                    <span>Platforms</span>
                     <button
                       title="Add a new source"
                       onClick={() => setPage("resources")}
@@ -871,27 +916,28 @@ export default function App() {
                     )}
                     {enabledSources.map((source) => {
                       const isSyncing = syncingSourceIds.has(source.id);
+                      const isActiveSource =
+                        destination.kind === "source" &&
+                        destination.sourceId === source.id;
                       return (
-                        <div key={source.id} className="sidebar-source-row">
-                          <span
-                            className="sidebar-source-meta"
+                        <div
+                          key={source.id}
+                          className={`sidebar-source-row ${isActiveSource ? "active" : ""}`}
+                        >
+                          <button
+                            type="button"
+                            className="sidebar-source-select"
                             title={source.name}
+                            aria-pressed={isActiveSource}
+                            onClick={() => openSource(source.id)}
                           >
                             <span
-                              title={
-                                isSyncing
-                                  ? "Checking for updates"
-                                  : source.error ||
-                                    (source.lastSuccess
-                                      ? "Up to date"
-                                      : "Waiting for first update")
-                              }
-                              className={`connection-dot ${isSyncing ? "collecting" : source.error ? "warning" : source.lastSuccess ? "on" : ""}`}
+                              className={`v3-dot connection-dot ${isSyncing ? "collecting accent" : source.error ? "warning warn" : source.lastSuccess ? "on ok" : ""}`}
                             />
                             <span className="sidebar-source-name">
                               {source.name}
                             </span>
-                          </span>
+                          </button>
                           <div className="sidebar-source-actions">
                             <button
                               className="source-refresh-btn"
@@ -918,7 +964,7 @@ export default function App() {
                   <button
                     className="theme-toggle-btn"
                     onClick={toggleTheme}
-                    title="Toggle Editorial Light / Carbon Dark"
+                    title="Theme — Light/Dark"
                   >
                     {theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
                     <span>{theme === "dark" ? "Light" : "Dark"}</span>
@@ -928,8 +974,9 @@ export default function App() {
                     className="theme-toggle-btn"
                     onClick={() => setShortcutsHelpOpen(true)}
                     title="Keyboard shortcuts (?)"
+                    aria-label="Keyboard shortcuts"
                   >
-                    <Command size={13} />
+                    <span aria-hidden="true" style={{ fontWeight: 700, fontSize: "13px" }}>?</span>
                     <span>Shortcuts</span>
                   </button>
                 </div>
@@ -940,14 +987,14 @@ export default function App() {
                   title="Suggest a new source, feature, or improvement"
                 >
                   <MessageSquarePlus size={14} />
-                  <span>Suggest an improvement</span>
+                  <span>Suggest</span>
                 </button>
               </div>
             </aside>
 
             {/* Center Feed Pane */}
             <main
-              className="workspace-center-feed"
+              className="workspace-center-feed v3-feed"
               aria-busy={query !== searchQuery && searchMode === "library"}
             >
               {/* Sync Progress Bar */}
@@ -959,19 +1006,7 @@ export default function App() {
 
               {/* Top Toolbar */}
               <div className="feed-toolbar">
-                <div className="feed-view-heading">
-                  <h1>
-                    {searchMode === "discover" ? "Find a topic" : viewName}
-                  </h1>
-                  <span role="status">
-                    {query !== searchQuery
-                      ? "Searching…"
-                      : feed.data?.syncing
-                        ? "Updating sources…"
-                        : `${filtered.length.toLocaleString()} ${filtered.length === 1 ? "item" : "items"}`}
-                  </span>
-                </div>
-                <div className="feed-toolbar-top">
+                <div className="feed-toolbar-top v3-search-row">
                   <div className="feed-search-wrapper">
                     <Search size={14} className="feed-search-icon" />
                     <input
@@ -1006,6 +1041,37 @@ export default function App() {
                     )}
                   </div>
 
+                  <span
+                    className="v3-seg search-mode-seg"
+                    role="group"
+                    aria-label="Search scope"
+                  >
+                    <button
+                      type="button"
+                      className={searchMode === "library" ? "active" : ""}
+                      aria-pressed={searchMode === "library"}
+                      onClick={() => {
+                        setSearchMode("library");
+                        setSelection(null);
+                        setPageNumber(1);
+                      }}
+                    >
+                      Library
+                    </button>
+                    <button
+                      type="button"
+                      className={searchMode === "discover" ? "active" : ""}
+                      aria-pressed={searchMode === "discover"}
+                      onClick={() => {
+                        setSearchMode("discover");
+                        setSelection(null);
+                        setPageNumber(1);
+                      }}
+                    >
+                      Live
+                    </button>
+                  </span>
+
                   <select
                     className="feed-sort-select"
                     value={searchType}
@@ -1023,8 +1089,10 @@ export default function App() {
                   </select>
 
                   <button
-                    className="button refresh-button"
+                    type="button"
+                    className="button refresh-button v3-icon-btn"
                     title="Refresh all feeds"
+                    aria-label="Refresh all feeds"
                     onClick={() => void feed.refresh(true)}
                     disabled={!!feed.data?.syncing}
                   >
@@ -1032,62 +1100,98 @@ export default function App() {
                       size={14}
                       className={feed.data?.syncing ? "spin" : ""}
                     />
-                    <span>Refresh</span>
                   </button>
                 </div>
 
-                <div className="feed-toolbar-filters">
-                  <div className="content-pills">
-                    {[
-                      ["all", "All"],
-                      ["research", "Papers"],
-                      ["tools", "Tools"],
-                      ["news", "Articles & Discussions"],
-                    ].map(([id, label]) => (
-                      <button
-                        key={id}
-                        className={`content-pill ${filter === id ? "active" : ""}`}
-                        aria-pressed={filter === id}
-                        onClick={() => {
-                          setFilter(id);
-                          setPageNumber(1);
-                          setSelection(null);
-                        }}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
+                <nav
+                  className="mobile-destinations v3-chips-mobile"
+                  aria-label="Feed views"
+                >
+                  {(
+                    [
+                      [{ kind: "briefing" } as FeedDestination, "For you"],
+                      [
+                        { kind: "latest", contentFilter: "all" } as FeedDestination,
+                        "Latest",
+                      ],
+                      [{ kind: "papers" } as FeedDestination, "Papers"],
+                      [{ kind: "tools" } as FeedDestination, "Tools"],
+                      [{ kind: "articles" } as FeedDestination, "Articles"],
+                      [
+                        { kind: "saved", contentFilter: "all" } as FeedDestination,
+                        "Saved",
+                      ],
+                    ] as [FeedDestination, string][]
+                  ).map(([dest, label]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      role="tab"
+                      aria-selected={destination.kind === dest.kind}
+                      className={`v3-chip-mobile ${destination.kind === dest.kind ? "active" : ""}`}
+                      onClick={() => goTo(dest)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                  {enabledSources.map((source) => (
+                    <button
+                      key={source.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={
+                        destination.kind === "source" &&
+                        destination.sourceId === source.id
+                      }
+                      className={`v3-chip-mobile ${destination.kind === "source" && destination.sourceId === source.id ? "active" : ""}`}
+                      onClick={() => openSource(source.id)}
+                    >
+                      {source.name}
+                    </button>
+                  ))}
+                  {(feed.data?.followedTopics || []).map((topic) => (
+                    <button
+                      key={topic.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={
+                        destination.kind === "topic" &&
+                        destination.topicId === topic.id
+                      }
+                      className={`v3-chip-mobile ${destination.kind === "topic" && destination.topicId === topic.id ? "active" : ""}`}
+                      onClick={() => openTopic(topic.id)}
+                    >
+                      {topic.name}
+                    </button>
+                  ))}
+                </nav>
 
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "6px",
-                    }}
-                  >
-                    {shown.length > 0 && (
-                      <button
-                        type="button"
-                        className="content-pill"
-                        title="Export current view as a standalone HTML webpage"
-                        onClick={() =>
-                          exportStoriesAsHtml(
-                            mode === "focus" ? briefing : filtered.slice(0, 30),
-                            `Fieldnotes · ${viewName}`,
-                          )
-                        }
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "4px",
-                        }}
-                      >
-                        <Download size={12} /> HTML
-                      </button>
-                    )}
+                <div className="v3-stream-bar feed-stream-bar">
+                  <h1 className="stream-bar-title" role="status">
+                    {searchMode === "discover" ? "Find a topic" : viewName} ·{" "}
+                    {query !== searchQuery
+                      ? "Searching…"
+                      : feed.data?.syncing
+                        ? "Updating sources…"
+                        : `${filtered.length.toLocaleString()} ${filtered.length === 1 ? "item" : "items"}`}
+                  </h1>
+                  {destination.kind === "source" && (
+                    <button
+                      type="button"
+                      className="source-pill"
+                      title="Clear source filter"
+                      aria-label={`Source: ${activeSource?.name ?? destination.sourceId}. Clear filter`}
+                      onClick={() =>
+                        goTo({ kind: "latest", contentFilter: "all" })
+                      }
+                    >
+                      Source: {activeSource?.name ?? destination.sourceId}{" "}
+                      <X size={12} />
+                    </button>
+                  )}
+                  <span className="stream-bar-actions">
                     <select
-                      className="feed-sort-select"
+                      className="feed-sort-select v3-select"
                       value={sortBy}
                       onChange={(e) => {
                         setSortBy(e.target.value as "newest" | "relevance");
@@ -1100,8 +1204,105 @@ export default function App() {
                       <option value="newest">Newest first</option>
                       <option value="relevance">Most relevant</option>
                     </select>
-                  </div>
+                    <span className="export-wrap" ref={exportRef}>
+                      <button
+                        type="button"
+                        className="v3-chip-btn export-btn"
+                        aria-haspopup="menu"
+                        aria-expanded={exportOpen}
+                        disabled={!exportTarget().length}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setExportOpen((prev) => !prev);
+                        }}
+                      >
+                        Export <ChevronDown size={12} />
+                      </button>
+                      {exportOpen && (
+                        <span className="export-menu open" role="menu">
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setExportOpen(false);
+                              openStoriesAsWebpage(
+                                exportTarget(),
+                                `Fieldnotes · ${viewName}`,
+                              );
+                            }}
+                          >
+                            Open Webpage
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setExportOpen(false);
+                              exportStoriesAsHtml(
+                                exportTarget(),
+                                `Fieldnotes · ${viewName}`,
+                              );
+                            }}
+                          >
+                            .HTML
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setExportOpen(false);
+                              exportStoriesAsMarkdown(
+                                exportTarget(),
+                                `Fieldnotes · ${viewName}`,
+                              );
+                            }}
+                          >
+                            .MD
+                          </button>
+                        </span>
+                      )}
+                    </span>
+                    {(ai.status === "ready" || ai.status === "working") && (
+                      <button
+                        type="button"
+                        className="v3-chip-btn primary stream-summarize"
+                        disabled={ai.status === "ready" && !exportTarget().length}
+                        onClick={() =>
+                          ai.status === "working"
+                            ? ai.cancel()
+                            : void ai.summarize(exportTarget())
+                        }
+                      >
+                        {ai.status === "working"
+                          ? "Summarizing · Cancel"
+                          : `Summarize (${exportTarget().length})`}
+                      </button>
+                    )}
+                  </span>
                 </div>
+
+                {showContentPills && searchMode === "library" && (
+                  <div className="content-pills feed-content-pills">
+                    {(
+                      [
+                        ["all", "All"],
+                        ["research", "Papers"],
+                        ["tools", "Tools"],
+                        ["news", "Articles & Discussions"],
+                      ] as [ContentFilter, string][]
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        className={`content-pill ${contentFilter === id ? "active" : ""}`}
+                        aria-pressed={contentFilter === id}
+                        onClick={() => changeContentFilter(id)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* Upstream Topic Search / Discover Mode */}
@@ -1124,6 +1325,13 @@ export default function App() {
                     onFollow={feed.followTopic}
                     onOpenTopic={openTopic}
                     scopeLabel={viewName}
+                    stories={all}
+                    sources={feed.data?.sources}
+                    onSelectStory={(s) => {
+                      setSearchMode("library");
+                      setSelection(s.groupId);
+                    }}
+                    onOpenSources={() => setPage("resources")}
                   />
                 </div>
               ) : null}
@@ -1143,65 +1351,61 @@ export default function App() {
                           ? "Loading your feed…"
                           : query.trim()
                             ? "No matches in this view"
-                            : filter !== "all"
+                            : contentFilter !== "all"
                               ? "No items of this type yet"
-                              : mode === "saved"
-                                ? "Your reading shelf starts here"
-                                : mode === "dismissed"
+                              : destination.kind === "saved"
+                                ? "Nothing saved yet"
+                                : destination.kind === "dismissed"
                                   ? "Nothing dismissed"
                                   : feed.data.syncing
                                     ? "Collecting your sources…"
                                     : activeTopic
                                       ? "No updates for this topic yet"
-                                      : mode === "focus"
-                                        ? "You’re all caught up"
-                                        : mode === "papers"
-                                          ? "No matching papers yet"
-                                          : enabledSources.length
-                                            ? "Your sources are connected"
-                                            : "Your feed is ready for sources"}
+                                      : activeSource
+                                        ? `No items from ${activeSource.name} yet`
+                                        : destination.kind === "briefing"
+                                          ? "You’re all caught up"
+                                          : destination.kind === "papers"
+                                            ? "No matching papers yet"
+                                            : destination.kind === "tools"
+                                              ? "No tools yet"
+                                              : destination.kind === "articles"
+                                                ? "No articles yet"
+                                                : enabledSources.length
+                                                  ? "No items yet"
+                                                  : "Your feed is ready for sources"}
                       </h2>
-                      <p>
-                        {!feed.data
-                          ? "Your saved items and sources will appear shortly."
-                          : query.trim()
-                            ? `Try another search, or clear it to see all items in ${viewName}.`
-                            : filter !== "all"
-                              ? "Choose All to see the rest of this view."
-                              : mode === "saved"
-                                ? "Save items with (s) to keep them on your reading shelf."
-                                : mode === "dismissed"
-                                  ? "Items you dismiss appear here, where you can restore them."
-                                  : feed.data.syncing
-                                    ? "New items will appear here as they arrive."
-                                    : activeTopic
-                                      ? "Future matches will appear here when your topic is checked."
-                                      : mode === "focus"
-                                        ? "Browse Latest for all updates, or adjust your interests for a different mix."
-                                        : enabledSources.length
-                                          ? "Refresh to collect updates. You can check source status in Sources if items don’t appear."
-                                          : "Connect a research source, blog, Substack, Lobste.rs, or repository to collect updates."}
-                      </p>
                       {feed.data && (
                         <div className="empty-actions">
                           {query.trim() ? (
+                            <>
+                              <button
+                                className="button"
+                                onClick={() => setQuery("")}
+                              >
+                                Clear search
+                              </button>
+                              <button
+                                className="button primary"
+                                onClick={() => setSearchMode("discover")}
+                              >
+                                Search live platforms <ArrowRight size={14} />
+                              </button>
+                            </>
+                          ) : showContentPills && contentFilter !== "all" ? (
                             <button
                               className="button"
-                              onClick={() => setQuery("")}
-                            >
-                              Clear search
-                            </button>
-                          ) : filter !== "all" ? (
-                            <button
-                              className="button"
-                              onClick={() => setFilter("all")}
+                              onClick={() => changeContentFilter("all")}
                             >
                               Show all
                             </button>
-                          ) : mode !== "all" || activeTopic ? (
+                          ) : destination.kind !== "latest" ||
+                            contentFilter !== "all" ? (
                             <button
                               className="button"
-                              onClick={() => chooseMode("all")}
+                              onClick={() =>
+                                goTo({ kind: "latest", contentFilter: "all" })
+                              }
                             >
                               Browse Latest <ArrowRight size={14} />
                             </button>
@@ -1230,98 +1434,60 @@ export default function App() {
                         </div>
                       )}
                     </div>
-                  ) : mode === "focus" && filter === "all" && !query ? (
+                  ) : destination.kind === "briefing" && !query.trim() ? (
                     <div className="briefing-sections">
-                      {/* Header with Batch Summarize + HTML/Webpage/Markdown Exports */}
-                      <div className="briefing-toolbar">
-                        <div className="briefing-title-area">
-                          <h2>Today's Briefing</h2>
-                          <span className="briefing-subtitle">
-                            {briefing.length} development
-                            {briefing.length === 1 ? "" : "s"} matched to your
-                            interests
-                          </span>
+                      {/* Batch Summary Progress Strip */}
+                      {(ai.status === "working" || ai.status === "loading") && (
+                        <div className="v3-progress-strip" role="status" aria-live="polite">
+                          {(() => {
+                            const bp = ai.batchProgress;
+                            if (bp && bp.total > 0) {
+                              const pct = Math.round((bp.completed / bp.total) * 100);
+                              const current = bp.currentTitle ? ` · ${bp.currentTitle}` : "";
+                              return (
+                                <>
+                                  <span className="v3-progress-strip-label">
+                                    Summarizing {bp.completed} / {bp.total}{current}
+                                  </span>
+                                  <div className="v3-progress-strip-bar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} role="progressbar">
+                                    <div className="v3-progress-strip-fill" style={{ width: `${pct}%` }} />
+                                  </div>
+                                  <button
+                                    type="button"
+                                    className="v3-chip-btn v3-progress-strip-cancel"
+                                    onClick={() => ai.cancel()}
+                                    aria-label="Cancel summarization"
+                                  >
+                                    Cancel
+                                  </button>
+                                  <span className="v3-progress-strip-cached">
+                                    {bp.total - bp.completed} remaining
+                                  </span>
+                                </>
+                              );
+                            }
+                            // Fallback: use ai.message or briefing count
+                            const total = briefing.length;
+                            const msg = ai.message || `Summarizing ${total} items…`;
+                            return (
+                              <>
+                                <span className="v3-progress-strip-label">{msg}</span>
+                                <div className="v3-progress-strip-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(ai.progress * 100)}>
+                                  <div className="v3-progress-strip-fill" style={{ width: `${Math.round(ai.progress * 100)}%` }} />
+                                </div>
+                                <button
+                                  type="button"
+                                  className="v3-chip-btn v3-progress-strip-cancel"
+                                  onClick={() => ai.cancel()}
+                                  aria-label="Cancel summarization"
+                                >
+                                  Cancel
+                                </button>
+                              </>
+                            );
+                          })()}
                         </div>
-                        <div
-                          className="briefing-actions"
-                          style={{
-                            display: "flex",
-                            gap: "6px",
-                            flexWrap: "wrap",
-                          }}
-                        >
-                          <button
-                            type="button"
-                            className="button"
-                            title="Open Briefing as a full-screen magazine webpage"
-                            onClick={() =>
-                              openStoriesAsWebpage(
-                                briefing,
-                                "Today's Fieldnotes Briefing",
-                              )
-                            }
-                          >
-                            <ExternalLink size={13} /> Webpage
-                          </button>
-                          <button
-                            type="button"
-                            className="button"
-                            title="Download self-contained .html briefing file"
-                            onClick={() =>
-                              exportStoriesAsHtml(
-                                briefing,
-                                "Today's Fieldnotes Briefing",
-                              )
-                            }
-                          >
-                            <Download size={13} /> .HTML
-                          </button>
-                          <button
-                            type="button"
-                            className="button"
-                            title="Download Markdown (.md) briefing file"
-                            onClick={() =>
-                              exportStoriesAsMarkdown(
-                                briefing,
-                                "Today's Fieldnotes Briefing",
-                              )
-                            }
-                          >
-                            <FileText size={13} /> .MD
-                          </button>
-                          {ai.status === "ready" && (
-                            <button
-                              className="button primary"
-                              style={{
-                                display: "flex",
-                                alignItems: "center",
-                                gap: "6px",
-                                fontSize: "12px",
-                              }}
-                              onClick={() => void ai.summarize(briefing)}
-                            >
-                              <Sparkles size={14} /> Summarize (
-                              {briefing.length})
-                            </button>
-                          )}
-                          {ai.status === "working" && (
-                            <button
-                              className="button"
-                              style={{
-                                display: "flex",
-                                alignItems: "center",
-                                gap: "6px",
-                                fontSize: "12px",
-                              }}
-                              onClick={ai.cancel}
-                            >
-                              <RefreshCw size={14} className="spin" />{" "}
-                              Summarizing… (Cancel)
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
+                      )}
                       {/* Section 1: Key Research & Preprints */}
                       {categorizedBriefing.research.length > 0 && (
                         <div className="briefing-section">
@@ -1405,7 +1571,7 @@ export default function App() {
                       <Pagination
                         {...pagination}
                         onPage={(next) => {
-                          if (mode === "papers" && !paperOrder)
+                          if (destination.kind === "papers" && !paperOrder)
                             setPaperOrder(candidates.map((s) => s.groupId));
                           setPageNumber(next);
                           setSelection(null);
@@ -1425,7 +1591,7 @@ export default function App() {
             </main>
 
             {/* Right Reader Pane (Sticky Split-View) */}
-            <aside className="workspace-reader-pane" aria-label="Story Reader">
+            <aside className="workspace-reader-pane v3-reader" aria-label="Story Reader">
               <StoryReader
                 key={selected?.groupId ?? "empty"}
                 story={selected}
@@ -1449,6 +1615,9 @@ export default function App() {
                   selected ? feed.act(selected, patch) : Promise.resolve(false)
                 }
                 onSummary={() => selected && void ai.summarize([selected])}
+                onRegenerate={() =>
+                  selected && void ai.summarize([selected], true)
+                }
                 onFetchArticle={() => selected && void ai.fetchArticle(selected)}
                 onCancel={ai.cancel}
                 onBack={() => {

@@ -54,6 +54,7 @@ export function feedRoutes(store: Store, collector: Collector) {
         dismissed: z.boolean().optional(),
         feedback: z.number().int().min(-1).max(1).optional(),
         note: z.string().max(10000).optional(),
+        projectChecks: z.array(z.boolean()).max(20).optional(),
       })
       .strict()
       .parse(req.body);

@@ -12,7 +12,31 @@ import type { Store } from "./db.ts";
 import type { HttpClient } from "./http.ts";
 import { parseArxiv } from "./sources/arxiv.ts";
 import { parseHFPapers } from "./sources/hf-papers.ts";
+import { collectSubstack } from "./sources/substack.ts";
+import { collectMedium } from "./sources/medium.ts";
+import { collectLobsters } from "./sources/lobsters.ts";
+import type { CollectedItem, Source, SourceKind } from "../shared/types.ts";
 import { normalizeUrl, plainText } from "./normalize.ts";
+
+export const PLATFORM_FEED_PROVIDERS = [
+  { id: "substack", kind: "substack" as const, label: "Substack" },
+  { id: "medium", kind: "medium" as const, label: "Medium" },
+  { id: "lobsters", kind: "lobsters" as const, label: "Lobste.rs" },
+] as const;
+export type PlatformFeedProviderId =
+  (typeof PLATFORM_FEED_PROVIDERS)[number]["id"];
+const PLATFORM_COLLECTORS: Record<
+  PlatformFeedProviderId,
+  (source: Source, http: HttpClient) => Promise<CollectedItem[]>
+> = {
+  substack: collectSubstack,
+  medium: collectMedium,
+  lobsters: collectLobsters,
+};
+const isPlatformFeedProvider = (
+  id: string,
+): id is PlatformFeedProviderId =>
+  PLATFORM_FEED_PROVIDERS.some((p) => p.id === id);
 
 export const queryWords = (query: string) =>
   query.match(/[\p{L}\p{N}]+/gu) || [];
@@ -61,6 +85,22 @@ export class TopicService {
     }
   }
   providers(): DiscoveryProvider[] {
+    const platformFeeds: DiscoveryProvider[] = PLATFORM_FEED_PROVIDERS.map(
+      ({ id, kind, label }) => {
+        const enabledCount = this.store
+          .sources()
+          .filter((s) => s.kind === kind && s.enabled).length;
+        return {
+          id,
+          name:
+            enabledCount > 0
+              ? `${label} · ${enabledCount} feed${enabledCount === 1 ? "" : "s"}`
+              : label,
+          capability: "upstream" as const,
+          enabled: enabledCount > 0,
+        };
+      },
+    );
     const upstream: DiscoveryProvider[] = [
       {
         id: "arxiv",
@@ -86,6 +126,7 @@ export class TopicService {
         capability: "upstream",
         enabled: true,
       },
+      ...platformFeeds,
     ];
     return [
       ...upstream,
@@ -144,10 +185,96 @@ export class TopicService {
     this.store.saveTopic(topic);
     return topic;
   }
+  private async searchPlatformFeeds(
+    query: string,
+    id: PlatformFeedProviderId,
+    lastAttempt: string,
+  ): Promise<{
+    results: DiscoveryResult[];
+    check: TopicCheck;
+    bySource: Map<string, DiscoveryResult[]>;
+  }> {
+    const def = PLATFORM_FEED_PROVIDERS.find((p) => p.id === id)!;
+    const enabled = this.store
+      .sources()
+      .filter((s) => s.kind === (def.kind as SourceKind) && s.enabled);
+    if (!enabled.length) {
+      return {
+        results: [],
+        bySource: new Map(),
+        check: {
+          lastAttempt,
+          lastSuccess: null,
+          error: `No ${def.label} feeds enabled in Sources`,
+        },
+      };
+    }
+    const collect = PLATFORM_COLLECTORS[id];
+    const settled = await Promise.allSettled(
+      enabled.map(async (source) => {
+        const items = await collect(source, this.http);
+        return items
+          .filter((item) =>
+            topicMatches(
+              `${item.title} ${item.abstract} ${item.releaseText}`,
+              query,
+            ),
+          )
+          .map(
+            (item): DiscoveryResult => ({
+              ...item,
+              fetchedAt: item.fetchedAt || lastAttempt,
+              providerId: id,
+              providerName: source.name,
+              origin: "upstream",
+            }),
+          );
+      }),
+    );
+    const results: DiscoveryResult[] = [];
+    const seen = new Set<string>();
+    const bySource = new Map<string, DiscoveryResult[]>();
+    const errors: string[] = [];
+    let succeeded = 0;
+    let latestSuccess: string | null = null;
+    settled.forEach((outcome, index) => {
+      const source = enabled[index];
+      if (outcome.status === "fulfilled") {
+        succeeded++;
+        bySource.set(source.id, outcome.value);
+        if (source.lastSuccess && (!latestSuccess || source.lastSuccess > latestSuccess))
+          latestSuccess = source.lastSuccess;
+        for (const item of outcome.value) {
+          if (seen.has(item.canonicalUrl)) continue;
+          seen.add(item.canonicalUrl);
+          results.push(item);
+        }
+      } else {
+        const message =
+          outcome.reason instanceof Error
+            ? outcome.reason.message
+            : "Search failed";
+        errors.push(`${source.name}: ${message}`);
+      }
+    });
+    return {
+      results: results.slice(0, 50),
+      bySource,
+      check: {
+        lastAttempt,
+        lastSuccess: succeeded ? latestSuccess || lastAttempt : null,
+        error: errors.length ? errors.join(" · ") : null,
+      },
+    };
+  }
   private async searchProvider(
     query: string,
     id: string,
-  ): Promise<{ results: DiscoveryResult[]; check: TopicCheck }> {
+  ): Promise<{
+    results: DiscoveryResult[];
+    check: TopicCheck;
+    bySource?: Map<string, DiscoveryResult[]>;
+  }> {
     const lastAttempt = new Date().toISOString();
     try {
       if (id === "arxiv") {
@@ -274,6 +401,9 @@ export class TopicService {
           },
         };
       }
+      if (isPlatformFeedProvider(id)) {
+        return this.searchPlatformFeeds(query, id, lastAttempt);
+      }
       const source = this.store.sources().find((s) => s.id === id);
       if (!source?.enabled) throw new Error("Provider is paused in Resources");
       return {
@@ -372,7 +502,15 @@ export class TopicService {
         lastSuccess: found.check.lastSuccess || prior?.lastSuccess || null,
       };
       try {
-        if (found.results.length) {
+        if (found.bySource?.size) {
+          for (const [sourceId, items] of found.bySource) {
+            if (!items.length) continue;
+            const feedSource = this.store
+              .sources()
+              .find((s) => s.id === sourceId);
+            if (feedSource) this.store.ingest(feedSource, items);
+          }
+        } else if (found.results.length) {
           let source = this.store.sources().find((s) => s.id === providerId);
           if (!source && providerId === "arxiv") {
             source =
