@@ -14,6 +14,7 @@ import { topicRoutes } from "./routes/topics.ts";
 import { OpenSourceService } from "./open-source.ts";
 import { openSourceRoutes } from "./routes/open-source.ts";
 import { preferenceRoutes } from "./routes/preferences.ts";
+import { briefRoutes } from "./routes/briefs.ts";
 import { handleProxyRequest } from "./routes/proxy.ts";
 export function createApp(
   store: Store,
@@ -47,6 +48,7 @@ export function createApp(
     topicRoutes(store, collector),
     openSourceRoutes(openSource),
     preferenceRoutes(store),
+    briefRoutes(store),
   ];
   app.use("/api", async (req, res, next) => {
     for (const router of routes) {

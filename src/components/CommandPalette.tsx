@@ -5,6 +5,7 @@ import {
   Cpu,
   Database,
   Download,
+  FileText,
   Layers,
   MessageSquarePlus,
   Moon,
@@ -211,6 +212,14 @@ export function CommandPalette({
           onSelectPage("read");
           onSelectView("dismissed");
         },
+      },
+      {
+        id: "view-briefs",
+        label: "Go to Feature Briefs",
+        section: "Views",
+        description: "Draft cited briefs from collected evidence",
+        icon: FileText,
+        action: () => onSelectPage("briefs"),
       },
 
       // Actions

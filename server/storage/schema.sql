@@ -134,3 +134,25 @@ CREATE TABLE IF NOT EXISTS item_embeddings (
   vector BLOB NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+-- Evidence-backed feature briefs and explicitly promoted draft tickets.
+-- Additive only: brief editing never mutates collected items or personal state.
+CREATE TABLE IF NOT EXISTS feature_briefs (
+  id TEXT PRIMARY KEY,
+  topic TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS brief_tickets (
+  id TEXT PRIMARY KEY,
+  brief_id TEXT NOT NULL REFERENCES feature_briefs(id) ON DELETE CASCADE,
+  requirement_id TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS brief_tickets_requirement
+  ON brief_tickets(brief_id, requirement_id);
+CREATE INDEX IF NOT EXISTS feature_briefs_updated
+  ON feature_briefs(updated_at);

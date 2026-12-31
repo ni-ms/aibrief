@@ -11,6 +11,7 @@ import { summariesRoutes } from "../../server/routes/summaries.ts";
 import { trailRoutes } from "../../server/routes/trails.ts";
 import { openSourceRoutes } from "../../server/routes/open-source.ts";
 import { preferenceRoutes } from "../../server/routes/preferences.ts";
+import { briefRoutes } from "../../server/routes/briefs.ts";
 
 export function createBrowserRuntime(
   store: Store,
@@ -29,6 +30,7 @@ export function createBrowserRuntime(
     trailRoutes(store, trails),
     openSourceRoutes(openSource),
     preferenceRoutes(store),
+    briefRoutes(store),
   ];
   return {
     async refresh() {
