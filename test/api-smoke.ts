@@ -235,6 +235,59 @@ try {
     ).status,
     409,
   );
+  const briefDraft = await request("/briefs/draft", "POST", {
+    topic: "quantum evidence",
+  });
+  assert.equal(briefDraft.status, 201);
+  const briefDetail = await briefDraft.json();
+  assert.equal(briefDetail.brief.mode, "evidence");
+  assert.ok(briefDetail.brief.citations.length > 0);
+  assert.ok(briefDetail.brief.candidateRequirements.length > 0);
+  const briefId = briefDetail.brief.id;
+  const editBody = {
+    topic: "quantum evidence for smoke",
+    problemSignals: briefDetail.brief.problemSignals.map((item: any) => ({
+      id: item.id,
+      text: `Edited ${item.text}`,
+    })),
+    userNeeds: briefDetail.brief.userNeeds.map((item: any) => ({
+      id: item.id,
+      text: `Edited ${item.text}`,
+    })),
+    disagreements: briefDetail.brief.disagreements.map((item: any) => ({
+      id: item.id,
+      text: `Edited ${item.text}`,
+    })),
+    confidence: { level: "low", rationale: ["Edited smoke rationale."] },
+    candidateRequirements: briefDetail.brief.candidateRequirements.map(
+      (item: any) => ({
+        id: item.id,
+        title: `Edited ${item.title}`,
+        description: `Edited ${item.description}`,
+        priority: item.priority,
+        rationale: `Edited ${item.rationale}`,
+        acceptanceCriteria: ["Smoke acceptance criterion."],
+      }),
+    ),
+  };
+  const briefEdited = await request(`/briefs/${briefId}`, "PUT", editBody);
+  assert.equal(briefEdited.status, 200);
+  const briefEditedBody = await briefEdited.json();
+  assert.equal(
+    briefEditedBody.brief.citations.length,
+    briefDetail.brief.citations.length,
+  );
+  const reqId = briefDetail.brief.candidateRequirements[0].id;
+  const briefPromoted = await request(`/briefs/${briefId}/tickets`, "POST", {
+    requirementIds: [reqId],
+  });
+  assert.equal(briefPromoted.status, 201);
+  assert.equal((await briefPromoted.json()).tickets[0].status, "proposed");
+  const repoDraft = await request("/briefs/draft", "POST", {
+    topic: "mobile browser notifications",
+  });
+  assert.equal(repoDraft.status, 201);
+  assert.equal((await repoDraft.json()).brief.mode, "repo_grounded");
   await stop();
   await start();
   const after = await (await request("/feed")).json();
@@ -256,8 +309,20 @@ try {
     after.profile.prompt,
     "Follow robotics and embodied intelligence",
   );
+  const briefsAfter = await (await request("/briefs")).json();
+  assert.ok(
+    briefsAfter.some(
+      (item: any) =>
+        item.id === briefId &&
+        item.ticketCount === 1 &&
+        item.topic === "quantum evidence for smoke",
+    ),
+  );
+  const briefAfter = await (await request(`/briefs/${briefId}`)).json();
+  assert.equal(briefAfter.brief.citations.length, briefDetail.brief.citations.length);
+  assert.equal(briefAfter.tickets[0].status, "proposed");
   console.log(
-    "PASS: built frontend; API actions; trail reads/refresh; link validation/duplicate/hide/undo; prompt-to-feed routing; invalid input/foreign origin/stale summaries rejected; actual restart preserves content, personal state and manual trails.",
+    "PASS: built frontend; API actions; trail reads/refresh; link validation/duplicate/hide/undo; prompt-to-feed routing; invalid input/foreign origin/stale summaries rejected; brief draft/edit/promotion/repo fallback; actual restart preserves content, personal state, manual trails and briefs.",
   );
 } finally {
   await stop();

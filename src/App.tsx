@@ -95,6 +95,11 @@ const FeedbackModal = lazy(() =>
     default: m.FeedbackModal,
   })),
 );
+const FeatureBriefs = lazy(() =>
+  import("./components/FeatureBriefs").then((m) => ({
+    default: m.FeatureBriefs,
+  })),
+);
 const EMPTY_STORIES: Story[] = [];
 
 /** Page composition only. Collection/personal state and model lifecycle live in hooks. */
@@ -531,6 +536,7 @@ export default function App() {
         <nav className="v3-nav" aria-label="Main navigation">
           {[
             ["read", "Desk"],
+            ["briefs", "Briefs"],
             ["resources", "Sources"],
             ["interests", "Interests"],
             ["settings", "Settings"],
@@ -705,7 +711,9 @@ export default function App() {
           </div>
         }
       >
-        {page === "settings" ? (
+        {page === "briefs" ? (
+          <FeatureBriefs />
+        ) : page === "settings" ? (
           <Settings
             theme={theme}
             onTheme={setTheme}

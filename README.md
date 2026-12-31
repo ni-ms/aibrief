@@ -145,6 +145,12 @@ Code comes from explicit repository URLs in abstracts/comments or collected rele
 
 Opening a stale trail starts a check. The ten most recently checked trails are also refreshed roughly every six hours while the app is open and awake. Manual updates have a five-minute cooldown. Checks share the collector’s HTTP cache, arXiv queue and rate-limit backoff. Failed checks preserve evidence and last-success timestamps. Semantic Scholar currently returns 429 here; live citation retrieval remains unavailable. The trail still works with versions, explicit links and manually added follow-ups. It is not a complete citation index.
 
+## Evidence-backed feature briefs
+
+Open **Briefs** and ask a product question or topic. The shared data worker or local API searches only already-collected library items (papers, articles, discussions, releases, readable article text, and personal notes) plus local feedback, clusters matching evidence, and drafts a deterministic structured brief. It includes problem signals, evidence-backed user needs, citations/provenance, disagreements and uncertainty, confidence with rationale, and prioritized candidate requirements. It never fetches external research from React and never invents citations; every evidence-backed claim links to a collected record and excerpt.
+
+When no collected source matches, the brief says so and switches to a clearly labeled **repo-grounded proposal** based on real repository capabilities and file paths. You can edit wording in a brief and save it while citations, quotes and provenance stay immutable. Select candidate requirements to promote them into local **proposed** draft tickets with acceptance criteria and provenance. Promotion is idempotent; nothing is committed, merged, deployed or sent automatically. Briefs and tickets live in additive SQLite tables (`feature_briefs`, `brief_tickets`) shared by both runtimes.
+
 ## Relevance, not popularity
 
 The ranker combines title-weighted BM25-style matching, length normalization, specific focus phrases, freshness, and distinctive terms from explicit more/less feedback. It reduces generic “AI/model” matches and resists repeated keywords in long notes. Exclusions/strict focus affect Papers and New; All stays searchable.

@@ -83,6 +83,7 @@ The Open Source directory uses `shared/open-source.ts` for project contracts and
 | Change source controls        | `src/components/ResourceLibrary.tsx`                                                       |
 | Change Reddit collection      | `server/sources/reddit.ts`, `shared/reddit.ts`, `test/reddit.test.ts`                        |
 | Change models or prompt       | `src/local-ai.ts`, `shared/summary.ts` (bump prompt version)                               |
+| Change feature-brief drafting | `shared/feature-brief.ts`, `server/briefs.ts`, `src/components/FeatureBriefs.tsx`          |
 | Add authenticated users later | Resolve profile ID in routes; scope personal tables; collect the union of member interests |
 
 ## Boundaries worth keeping
@@ -113,3 +114,11 @@ The evidence-linked trail is implemented; full-paper comparisons and exhaustive 
 ### First-visit personalization
 
 `shared/onboarding.ts` supplies shared topic starters, balanced priority suggestions, profile validation, and the versioned completion record. `src/components/Onboarding.tsx` presents interests, priorities/exclusions, and review; the normal profile route updates ranking and adds recognized research feeds. The completion preference is awaited only after profile saving succeeds. `Settings.tsx` exposes replay, appearance, models, and backups. New workspaces start dark; `src/lib/appearance.ts` preserves a saved light choice, and the HTML defaults to dark before preferences load.
+
+### Evidence-backed feature briefs
+
+`shared/feature-brief.ts` is the deterministic evidence-to-brief engine. It scores collected sources with local lexical/semantic matching, clusters them by shared story/channel identities or similarity, and extracts exact sentences for problem signals, needs, disagreements and candidate requirements. Every citation references a supplied collected record; citations never come from model output. Dismissed stories are excluded. When nothing matches, the draft switches to `repo_grounded` mode and cites real repository capabilities/files from `REPO_GROUNDING` instead of pretending research evidence exists.
+
+`server/briefs.ts` builds that input from `store.items()` (preserving per-source paper/discussion/article provenance and readable article text), personal notes and the local `feedback-log`, then persists `feature_briefs` and `brief_tickets` in additive tables. `server/routes/briefs.ts` exposes draft/list/read/edit/promote/delete operations; both `server/app.ts` and `src/browser/runtime.ts` register it so React only calls the API layer.
+
+Edits use `BriefEditSchema` and `applyBriefEdit`: only textual fields, priority, confidence level/rationale and acceptance criteria can change; citation ids, quotes, clusters and provenance remain immutable, and structural injection (new or missing ids) is rejected. `POST /briefs/:id/tickets` promotes selected requirements idempotently into local `proposed` tickets with provenance and acceptance criteria. It makes no external calls and performs no merge, commitment or deploy. `src/components/FeatureBriefs.tsx` provides the composer, saved brief list, structured view, edit mode, selection/promotion and draft ticket list with responsive token-based CSS.
